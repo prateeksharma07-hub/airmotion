@@ -1,10 +1,10 @@
 const BASE_URL = '/api';
 
-export async function readLineFromImage(imageBase64) {
+export async function readLineFromImage(imageBase64, directLatex = null) {
   const res = await fetch(`${BASE_URL}/read-line`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ image: imageBase64 })
+    body: JSON.stringify({ image: imageBase64, directLatex })
   });
   const data = await res.json();
   if (!data.success) throw new Error(data.error || 'Failed to transcribe line');

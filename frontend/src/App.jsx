@@ -1,4 +1,4 @@
-import React, { useState, useRef, useCallback } from 'react';
+import React, { useState, useRef, useCallback, useEffect } from 'react';
 import confetti from 'canvas-confetti';
 import CameraView from './components/CameraView.jsx';
 import InkCanvas from './components/InkCanvas.jsx';
@@ -9,9 +9,10 @@ import PracticeModal from './components/PracticeModal.jsx';
 import StatsModal from './components/StatsModal.jsx';
 import SolveModeModal from './components/SolveModeModal.jsx';
 import ReplayModal from './components/ReplayModal.jsx';
+import SettingsModal from './components/SettingsModal.jsx';
 import { readLineFromImage, verifyStepApi, getMistakeHintApi, saveAttemptApi } from './utils/api.js';
 import { getDeviceId } from './utils/deviceId.js';
-import { Sparkles, HelpCircle, Lightbulb, PlayCircle, Video } from 'lucide-react';
+import { Sparkles, Lightbulb, PlayCircle, Video, Key, MousePointer, AlertCircle, X } from 'lucide-react';
 
 export default function App() {
   // Core Notebook State
@@ -20,6 +21,7 @@ export default function App() {
   const [lines, setLines] = useState([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isMouseMode, setIsMouseMode] = useState(false);
+  const [cameraNotice, setCameraNotice] = useState(null);
 
   // Gesture Tracking State
   const [activeGestureState, setActiveGestureState] = useState(null);
@@ -31,12 +33,28 @@ export default function App() {
   const [isStatsOpen, setIsStatsOpen] = useState(false);
   const [isSolveOpen, setIsSolveOpen] = useState(false);
   const [isReplayOpen, setIsReplayOpen] = useState(false);
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [hasApiKey, setHasApiKey] = useState(false);
 
   // Landmark Recording
   const [isRecording, setIsRecording] = useState(false);
   const [recordedData, setRecordedData] = useState([]);
 
   const inkCanvasRef = useRef(null);
+
+  // Check backend API key status on load
+  const checkKeyStatus = useCallback(() => {
+    fetch('/api/config/status')
+      .then(res => res.json())
+      .then(d => {
+        if (d.success) setHasApiKey(d.data.hasGeminiKey);
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    checkKeyStatus();
+  }, [checkKeyStatus]);
 
   // Stroke interaction callbacks from CameraView
   const handlePinchStart = useCallback((point) => {
@@ -63,7 +81,84 @@ export default function App() {
     }
   }, []);
 
-  // Main Submit Pipeline (Triggered by Fist hold 800ms or manual Submit button)
+  // Shared step processing & verification logic
+  const processStepVerification = async (latex, mathjs, ambiguous = [], confidence = 1.0) => {
+    // If this is the very first line and problem is not loaded, treat as initial problem
+    if (lines.length === 0 && !problem) {
+      setProblem(latex);
+      const newLine = {
+        id: `line_${Date.now()}`,
+        latex,
+        mathjs: mathjs || latex,
+        ambiguous: ambiguous || [],
+        confidence,
+        isProblem: true
+      };
+      setLines([newLine]);
+      return;
+    }
+
+    // Verify step with Math Engine
+    const prevLine = lines.length > 0 ? lines[lines.length - 1].mathjs || lines[lines.length - 1].latex : problem;
+    const verifyRes = await verifyStepApi({
+      topic,
+      problem: problem || prevLine,
+      previousLine: prevLine,
+      currentLine: mathjs || latex
+    });
+
+    let mistakeType = null;
+    let hint = null;
+
+    // If step failed, get Hinglish teacher hint & mistake label
+    if (verifyRes.verdict === 'incorrect') {
+      const hintRes = await getMistakeHintApi({
+        prevLine,
+        studentLine: mathjs || latex,
+        reference: verifyRes.reference || null,
+        topic
+      });
+      mistakeType = hintRes.mistakeType;
+      hint = hintRes.hint;
+    }
+
+    const newLine = {
+      id: `line_${Date.now()}`,
+      latex,
+      mathjs: mathjs || latex,
+      verdict: verifyRes.verdict,
+      unverifiedReason: verifyRes.reason || null,
+      mistakeType,
+      hint,
+      ambiguous: ambiguous || [],
+      confidence,
+      isProblem: false
+    };
+
+    const updatedLines = [...lines, newLine];
+    setLines(updatedLines);
+
+    // Save attempt to DB
+    saveAttemptApi({
+      deviceId: getDeviceId(),
+      topic,
+      problemLatex: problem || lines[0]?.latex || latex,
+      score: updatedLines.filter(l => l.verdict === 'correct').length,
+      lines: updatedLines
+    }).catch(err => console.warn('Attempt save error:', err));
+
+    // Trigger Confetti if correct
+    if (verifyRes.verdict === 'correct') {
+      confetti({
+        particleCount: 50,
+        spread: 65,
+        origin: { y: 0.8 },
+        colors: ['#C6FF3D', '#00E676', '#FF3DCB']
+      });
+    }
+  };
+
+  // Main Submit Pipeline (Fist hold 800ms or manual Submit button)
   const handleSubmitLine = useCallback(async () => {
     if (isSubmitting || !inkCanvasRef.current) return;
     const strokeCount = inkCanvasRef.current.getStrokesCount();
@@ -84,86 +179,28 @@ export default function App() {
       // 2. Clear canvas for next step
       inkCanvasRef.current.clearStrokes();
 
-      // If this is the very first line and problem is not loaded, treat as initial problem
-      if (lines.length === 0 && !problem) {
-        setProblem(latex);
-        const newLine = {
-          id: `line_${Date.now()}`,
-          latex,
-          mathjs,
-          ambiguous: ambiguous || [],
-          confidence,
-          isProblem: true
-        };
-        setLines([newLine]);
-        setIsSubmitting(false);
-        return;
-      }
-
-      // 3. Verify step with Math Engine
-      const prevLine = lines.length > 0 ? lines[lines.length - 1].mathjs || lines[lines.length - 1].latex : problem;
-      const verifyRes = await verifyStepApi({
-        topic,
-        problem: problem || prevLine,
-        previousLine: prevLine,
-        currentLine: mathjs || latex
-      });
-
-      let mistakeType = null;
-      let hint = null;
-
-      // 4. If step failed, get Hinglish teacher hint & mistake label
-      if (verifyRes.verdict === 'incorrect') {
-        const hintRes = await getMistakeHintApi({
-          prevLine,
-          studentLine: mathjs || latex,
-          reference: verifyRes.reference || null,
-          topic
-        });
-        mistakeType = hintRes.mistakeType;
-        hint = hintRes.hint;
-      }
-
-      const newLine = {
-        id: `line_${Date.now()}`,
-        latex,
-        mathjs,
-        verdict: verifyRes.verdict,
-        unverifiedReason: verifyRes.reason || null,
-        mistakeType,
-        hint,
-        ambiguous: ambiguous || [],
-        confidence,
-        isProblem: false
-      };
-
-      const updatedLines = [...lines, newLine];
-      setLines(updatedLines);
-
-      // Save attempt to DB
-      saveAttemptApi({
-        deviceId: getDeviceId(),
-        topic,
-        problemLatex: problem || lines[0]?.latex || latex,
-        score: updatedLines.filter(l => l.verdict === 'correct').length,
-        lines: updatedLines
-      }).catch(err => console.warn('Attempt save error:', err));
-
-      // Trigger Confetti if correct
-      if (verifyRes.verdict === 'correct') {
-        confetti({
-          particleCount: 45,
-          spread: 60,
-          origin: { y: 0.8 },
-          colors: ['#C6FF3D', '#00E676', '#FF3DCB']
-        });
-      }
+      // 3. Process verification
+      await processStepVerification(latex, mathjs, ambiguous, confidence);
     } catch (err) {
       console.error('Submission pipeline error:', err);
     } finally {
       setIsSubmitting(false);
     }
   }, [isSubmitting, lines, problem, topic]);
+
+  // Direct typed step submission (from Math Keypad or input)
+  const handleSubmitDirectLatex = async (directLatex) => {
+    if (!directLatex || !directLatex.trim()) return;
+    try {
+      setIsSubmitting(true);
+      const transcription = await readLineFromImage('placeholder', directLatex);
+      await processStepVerification(transcription.latex, transcription.mathjs, [], 1.0);
+    } catch (err) {
+      console.error('Direct submit error:', err);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
 
   // Update line after manual type-to-fix or ambiguous chip swap
   const handleUpdateLine = async (lineId, newLatex, newMathjs = null) => {
@@ -173,7 +210,6 @@ export default function App() {
     const line = lines[targetIdx];
     const mathjsExpr = newMathjs || newLatex;
 
-    // Re-verify if not line 0 problem
     let updatedVerdict = line.verdict;
     let updatedHint = line.hint;
     let updatedMistake = line.mistakeType;
@@ -213,7 +249,6 @@ export default function App() {
   };
 
   const handleRetryLine = (lineId) => {
-    // Remove the incorrect line so user can re-draw it
     setLines(prev => prev.filter(l => l.id !== lineId));
   };
 
@@ -236,24 +271,20 @@ export default function App() {
     if (inkCanvasRef.current) inkCanvasRef.current.clearStrokes();
   };
 
+  // When camera cannot be accessed, auto-switch to mouse mode
+  const handleCameraUnavailable = useCallback((reason) => {
+    setIsMouseMode(true);
+    setCameraNotice(
+      reason || 'Camera access nahi mil paya. Mouse/Touch mode automatically ON kar diya gaya hai — aap abhi bhi likh sakte hain!'
+    );
+  }, []);
+
   const handleRecordLandmark = (item) => {
     setRecordedData(prev => [...prev, item]);
   };
 
   const handlePlayReplay = (replayFrames) => {
     setIsReplayOpen(false);
-    if (!replayFrames || replayFrames.length === 0) return;
-
-    let index = 0;
-    const interval = setInterval(() => {
-      if (index >= replayFrames.length) {
-        clearInterval(interval);
-        return;
-      }
-      const frame = replayFrames[index];
-      // simulate frame
-      index++;
-    }, 33);
   };
 
   return (
@@ -275,12 +306,26 @@ export default function App() {
 
         {/* Top Action Buttons */}
         <div className="flex items-center gap-2">
+          {/* Mouse Mode Pill Switcher */}
+          <button
+            onClick={() => setIsMouseMode(!isMouseMode)}
+            className={`px-2.5 py-1.5 rounded-lg border text-xs font-medium flex items-center gap-1.5 transition-colors ${
+              isMouseMode
+                ? 'bg-[#C6FF3D] border-[#C6FF3D] text-black font-semibold'
+                : 'bg-[#1B1B24] border-[#282836] text-gray-300 hover:border-[#C6FF3D]/50'
+            }`}
+            title="Toggle between Camera tracking and Mouse writing"
+          >
+            <MousePointer size={13} />
+            <span>{isMouseMode ? 'Mouse Mode' : 'Camera Mode'}</span>
+          </button>
+
           <button
             onClick={() => setIsOnboardingOpen(true)}
-            className="px-2.5 py-1.5 rounded-lg bg-[#1B1B24] border border-[#282836] hover:border-[#C6FF3D]/50 text-gray-300 hover:text-[#C6FF3D] text-xs font-medium flex items-center gap-1.5 transition-colors"
+            className="hidden md:flex px-2.5 py-1.5 rounded-lg bg-[#1B1B24] border border-[#282836] hover:border-[#C6FF3D]/50 text-gray-300 hover:text-[#C6FF3D] text-xs font-medium items-center gap-1.5 transition-colors"
           >
             <Video size={13} />
-            <span>20s Calibration</span>
+            <span>Calibration</span>
           </button>
 
           <button
@@ -288,15 +333,31 @@ export default function App() {
             className="px-2.5 py-1.5 rounded-lg bg-[#1B1B24] border border-[#282836] hover:border-[#C6FF3D]/50 text-gray-300 hover:text-[#C6FF3D] text-xs font-medium flex items-center gap-1.5 transition-colors"
           >
             <Sparkles size={13} />
-            <span>Practice Sets</span>
+            <span className="hidden sm:inline">Practice Sets</span>
+            <span className="sm:hidden">Practice</span>
           </button>
 
           <button
             onClick={() => setIsSolveOpen(true)}
-            className="px-2.5 py-1.5 rounded-lg bg-[#1B1B24] border border-[#282836] hover:border-[#FF3DCB]/50 text-gray-300 hover:text-[#FF3DCB] text-xs font-medium flex items-center gap-1.5 transition-colors"
+            className="hidden lg:flex px-2.5 py-1.5 rounded-lg bg-[#1B1B24] border border-[#282836] hover:border-[#FF3DCB]/50 text-gray-300 hover:text-[#FF3DCB] text-xs font-medium items-center gap-1.5 transition-colors"
           >
             <Lightbulb size={13} />
-            <span>Solve Mode</span>
+            <span>Solve</span>
+          </button>
+
+          {/* Settings / API Key Button */}
+          <button
+            onClick={() => setIsSettingsOpen(true)}
+            className={`px-2.5 py-1.5 rounded-lg border text-xs font-medium flex items-center gap-1.5 transition-colors ${
+              hasApiKey
+                ? 'bg-[#1B1B24] border-[#00E676]/40 text-gray-200 hover:border-[#00E676]'
+                : 'bg-amber-500/15 border-amber-500/50 text-amber-300 hover:bg-amber-500/25'
+            }`}
+            title="Configure Gemini API Key"
+          >
+            <Key size={13} />
+            <span className="hidden sm:inline">{hasApiKey ? 'AI Active' : 'Setup AI Key'}</span>
+            <span className={`w-1.5 h-1.5 rounded-full ${hasApiKey ? 'bg-[#00E676]' : 'bg-amber-400 animate-pulse'}`} />
           </button>
 
           <button
@@ -308,6 +369,22 @@ export default function App() {
           </button>
         </div>
       </header>
+
+      {/* Camera Alert / Auto-fallback Notification Toast */}
+      {cameraNotice && (
+        <div className="bg-[#181822] border-b border-[#282836] px-4 py-2 flex items-center justify-between gap-3 text-xs text-amber-300 bg-amber-500/10">
+          <div className="flex items-center gap-2">
+            <AlertCircle size={15} className="shrink-0" />
+            <span>{cameraNotice}</span>
+          </div>
+          <button
+            onClick={() => setCameraNotice(null)}
+            className="text-gray-400 hover:text-white p-1"
+          >
+            <X size={14} />
+          </button>
+        </div>
+      )}
 
       {/* Main Workspace: Left Camera & Canvas + Right Notebook Panel */}
       <div className="flex-1 flex flex-col md:flex-row overflow-hidden relative">
@@ -323,6 +400,7 @@ export default function App() {
               onPalmErase={handlePalmErase}
               onFistSubmit={handleSubmitLine}
               onBrightnessChecked={setBrightnessInfo}
+              onCameraUnavailable={handleCameraUnavailable}
               isRecording={isRecording}
               onRecordLandmark={handleRecordLandmark}
             />
@@ -333,6 +411,7 @@ export default function App() {
               activeGestureState={activeGestureState}
               isMouseMode={isMouseMode}
               onSubmitLine={handleSubmitLine}
+              onSubmitDirectLatex={handleSubmitDirectLatex}
               onClearLine={handlePalmErase}
             />
           </div>
@@ -370,6 +449,12 @@ export default function App() {
       </div>
 
       {/* Interactive Modals */}
+      <SettingsModal
+        isOpen={isSettingsOpen}
+        onClose={() => setIsSettingsOpen(false)}
+        onKeyUpdated={checkKeyStatus}
+      />
+
       <OnboardingModal
         isOpen={isOnboardingOpen}
         onClose={() => setIsOnboardingOpen(false)}

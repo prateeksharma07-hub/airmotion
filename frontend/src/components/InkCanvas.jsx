@@ -1,6 +1,7 @@
 import React, { useRef, useEffect, useState, forwardRef, useImperativeHandle } from 'react';
 import { GESTURE_CONFIG } from '../utils/gestures.js';
 import { renderStrokesToCroppedPng } from '../utils/snapshot.js';
+import { Pen, Eraser, RotateCcw, Trash2, Keyboard, Send, Plus, Minus, Equal, X as MultiplyIcon } from 'lucide-react';
 
 const InkCanvas = forwardRef(function InkCanvas({
   width = 1280,
@@ -8,14 +9,22 @@ const InkCanvas = forwardRef(function InkCanvas({
   activeGestureState = null,
   isMouseMode = false,
   onSubmitLine,
+  onSubmitDirectLatex,
   onClearLine
 }, ref) {
   const canvasRef = useRef(null);
-  const [strokes, setStrokes] = useState([]); // Array of strokes: [ [ {x, y}, ... ], ... ]
+  const [strokes, setStrokes] = useState([]); // Array of strokes: [ [ {x, y, color, size}, ... ], ... ]
   const [currentStroke, setCurrentStroke] = useState([]);
   const isPointerDownRef = useRef(false);
 
-  // Expose stroke count, methods, and snapshot export to parent
+  // Drawing Tools State
+  const [brushSize, setBrushSize] = useState(7);
+  const [brushColor, setBrushColor] = useState('#C6FF3D');
+  const [tool, setTool] = useState('pen'); // 'pen' | 'eraser'
+  const [showKeypad, setShowKeypad] = useState(false);
+  const [directInputText, setDirectInputText] = useState('');
+
+  // Expose methods to parent
   useImperativeHandle(ref, () => ({
     clearStrokes: () => {
       setStrokes([]);
@@ -31,7 +40,7 @@ const InkCanvas = forwardRef(function InkCanvas({
       return renderStrokesToCroppedPng(all, width, height);
     },
     addPointToCurrentStroke: (pt) => {
-      setCurrentStroke(prev => [...prev, pt]);
+      setCurrentStroke(prev => [...prev, { ...pt, color: brushColor, size: brushSize }]);
     },
     finishCurrentStroke: () => {
       setCurrentStroke(prev => {
@@ -43,7 +52,7 @@ const InkCanvas = forwardRef(function InkCanvas({
     }
   }));
 
-  // Re-render canvas whenever strokes or current drawing changes
+  // Render canvas loop
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -51,23 +60,24 @@ const InkCanvas = forwardRef(function InkCanvas({
     if (!ctx) return;
 
     ctx.clearRect(0, 0, width, height);
-
-    // Draw completed strokes
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
 
-    const drawSingleStroke = (pts, color = '#C6FF3D', lineWidth = 6) => {
-      if (pts.length === 0) return;
+    const drawSingleStroke = (pts) => {
+      if (!pts || pts.length === 0) return;
+      const strokeColor = pts[0].color || '#C6FF3D';
+      const strokeWidth = pts[0].size || 6;
+
       ctx.save();
-      ctx.strokeStyle = color;
-      ctx.fillStyle = color;
-      ctx.lineWidth = lineWidth;
-      ctx.shadowColor = color;
+      ctx.strokeStyle = strokeColor;
+      ctx.fillStyle = strokeColor;
+      ctx.lineWidth = strokeWidth;
+      ctx.shadowColor = strokeColor;
       ctx.shadowBlur = 12;
 
       if (pts.length === 1) {
         ctx.beginPath();
-        ctx.arc(pts[0].x, pts[0].y, lineWidth / 2, 0, Math.PI * 2);
+        ctx.arc(pts[0].x, pts[0].y, strokeWidth / 2, 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
         return;
@@ -85,20 +95,19 @@ const InkCanvas = forwardRef(function InkCanvas({
       ctx.restore();
     };
 
-    // Render all saved strokes
+    // Render saved strokes
     strokes.forEach(s => drawSingleStroke(s));
 
-    // Render current active stroke
+    // Render active stroke
     if (currentStroke.length > 0) {
       drawSingleStroke(currentStroke);
     }
 
-    // Render Gesture Cursor & Hold Progress Ring
+    // Render Gesture Cursor & Hold Progress Ring (Camera mode)
     if (activeGestureState && !isMouseMode) {
       const { smoothedPoint, drawPoint, holdProgress, activeHoldGesture, handCenter, isPinching } = activeGestureState;
-
-      // Finger tip pointer
       const pointer = smoothedPoint || drawPoint;
+
       if (pointer) {
         ctx.save();
         ctx.beginPath();
@@ -110,22 +119,19 @@ const InkCanvas = forwardRef(function InkCanvas({
         ctx.restore();
       }
 
-      // Hold Progress Ring (Palm or Fist)
       if (holdProgress > 0 && activeHoldGesture && handCenter) {
         const ringRadius = 50;
         const startAngle = -Math.PI / 2;
         const endAngle = startAngle + (Math.PI * 2 * holdProgress);
-        const ringColor = activeHoldGesture === 'fist' ? '#FF3DCB' : '#FFB800'; // Magenta for fist, Amber for palm
+        const ringColor = activeHoldGesture === 'fist' ? '#FF3DCB' : '#FFB800';
 
         ctx.save();
-        // Background track circle
         ctx.beginPath();
         ctx.arc(handCenter.x, handCenter.y, ringRadius, 0, Math.PI * 2);
         ctx.strokeStyle = 'rgba(255, 255, 255, 0.2)';
         ctx.lineWidth = 5;
         ctx.stroke();
 
-        // Progress arc
         ctx.beginPath();
         ctx.arc(handCenter.x, handCenter.y, ringRadius, startAngle, endAngle);
         ctx.strokeStyle = ringColor;
@@ -134,7 +140,6 @@ const InkCanvas = forwardRef(function InkCanvas({
         ctx.shadowBlur = 14;
         ctx.stroke();
 
-        // Text label
         ctx.fillStyle = '#FFFFFF';
         ctx.font = 'bold 12px Inter, sans-serif';
         ctx.textAlign = 'center';
@@ -146,14 +151,23 @@ const InkCanvas = forwardRef(function InkCanvas({
     }
   }, [strokes, currentStroke, activeGestureState, isMouseMode, width, height]);
 
-  // Mouse / Pointer Event Fallback Handlers
+  // Pointer Event Fallback Handlers
   const handlePointerDown = (e) => {
     if (!isMouseMode) return;
     const rect = canvasRef.current.getBoundingClientRect();
     const x = (e.clientX - rect.left) * (width / rect.width);
     const y = (e.clientY - rect.top) * (height / rect.height);
     isPointerDownRef.current = true;
-    setCurrentStroke([{ x, y }]);
+
+    if (tool === 'eraser') {
+      // Erase strokes near pointer (within 25px)
+      setStrokes(prev => prev.filter(stroke => {
+        return !stroke.some(pt => Math.hypot(pt.x - x, pt.y - y) < 25);
+      }));
+      return;
+    }
+
+    setCurrentStroke([{ x, y, color: brushColor, size: brushSize }]);
   };
 
   const handlePointerMove = (e) => {
@@ -161,29 +175,167 @@ const InkCanvas = forwardRef(function InkCanvas({
     const rect = canvasRef.current.getBoundingClientRect();
     const x = (e.clientX - rect.left) * (width / rect.width);
     const y = (e.clientY - rect.top) * (height / rect.height);
-    setCurrentStroke(prev => [...prev, { x, y }]);
+
+    if (tool === 'eraser') {
+      setStrokes(prev => prev.filter(stroke => {
+        return !stroke.some(pt => Math.hypot(pt.x - x, pt.y - y) < 25);
+      }));
+      return;
+    }
+
+    setCurrentStroke(prev => [...prev, { x, y, color: brushColor, size: brushSize }]);
   };
 
   const handlePointerUp = () => {
     if (!isMouseMode || !isPointerDownRef.current) return;
     isPointerDownRef.current = false;
-    if (currentStroke.length > 0) {
+    if (tool === 'pen' && currentStroke.length > 0) {
       setStrokes(prev => [...prev, currentStroke]);
       setCurrentStroke([]);
     }
   };
 
+  // Quick Math symbol insert
+  const handleSymbolClick = (sym) => {
+    setDirectInputText(prev => prev + sym);
+  };
+
+  const handleDirectSubmit = () => {
+    if (!directInputText.trim()) return;
+    onSubmitDirectLatex?.(directInputText.trim());
+    setDirectInputText('');
+  };
+
   return (
-    <canvas
-      ref={canvasRef}
-      width={width}
-      height={height}
-      onPointerDown={handlePointerDown}
-      onPointerMove={handlePointerMove}
-      onPointerUp={handlePointerUp}
-      onPointerLeave={handlePointerUp}
-      className={`absolute inset-0 w-full h-full touch-none z-10 ${isMouseMode ? 'cursor-crosshair' : 'pointer-events-none'}`}
-    />
+    <div className="absolute inset-0 w-full h-full pointer-events-auto">
+      {/* Underlying Canvas */}
+      <canvas
+        ref={canvasRef}
+        width={width}
+        height={height}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerLeave={handlePointerUp}
+        className={`w-full h-full touch-none ${
+          isMouseMode
+            ? tool === 'eraser'
+              ? 'cursor-cell'
+              : 'cursor-crosshair'
+            : 'pointer-events-none'
+        }`}
+      />
+
+      {/* Mouse Mode Floating Toolbar */}
+      {isMouseMode && (
+        <div className="absolute top-3 right-3 z-30 flex flex-wrap items-center gap-2 bg-[#13131A]/90 backdrop-blur-md p-1.5 rounded-xl border border-[#282836] shadow-xl">
+          {/* Tool Selector: Pen vs Eraser */}
+          <div className="flex bg-[#1B1B24] rounded-lg p-0.5 border border-[#282836]">
+            <button
+              onClick={() => setTool('pen')}
+              className={`p-1.5 rounded-md text-xs transition-colors ${
+                tool === 'pen' ? 'bg-[#C6FF3D] text-black font-semibold' : 'text-gray-400 hover:text-white'
+              }`}
+              title="Pen Tool"
+            >
+              <Pen size={14} />
+            </button>
+            <button
+              onClick={() => setTool('eraser')}
+              className={`p-1.5 rounded-md text-xs transition-colors ${
+                tool === 'eraser' ? 'bg-[#FF2D55] text-white font-semibold' : 'text-gray-400 hover:text-white'
+              }`}
+              title="Eraser Tool (drag to erase)"
+            >
+              <Eraser size={14} />
+            </button>
+          </div>
+
+          {/* Brush Thickness */}
+          <div className="flex items-center gap-1 px-1.5 py-1 bg-[#1B1B24] rounded-lg border border-[#282836]">
+            {[
+              { size: 4, label: 'Fine' },
+              { size: 7, label: 'Med' },
+              { size: 11, label: 'Bold' }
+            ].map(b => (
+              <button
+                key={b.size}
+                onClick={() => setBrushSize(b.size)}
+                className={`px-1.5 py-0.5 rounded text-[10px] font-mono transition-colors ${
+                  brushSize === b.size ? 'bg-white/20 text-[#C6FF3D] font-bold' : 'text-gray-400'
+                }`}
+              >
+                {b.label}
+              </button>
+            ))}
+          </div>
+
+          {/* Color Palette */}
+          <div className="flex items-center gap-1.5 px-1.5 py-1 bg-[#1B1B24] rounded-lg border border-[#282836]">
+            {['#C6FF3D', '#FF3DCB', '#00F0FF', '#FFFFFF'].map(c => (
+              <button
+                key={c}
+                onClick={() => setBrushColor(c)}
+                style={{ backgroundColor: c }}
+                className={`w-3.5 h-3.5 rounded-full transition-transform ${
+                  brushColor === c ? 'scale-125 ring-2 ring-white' : 'opacity-70 hover:opacity-100'
+                }`}
+              />
+            ))}
+          </div>
+
+          {/* Toggle Virtual Math Keyboard */}
+          <button
+            onClick={() => setShowKeypad(!showKeypad)}
+            className={`px-2 py-1 rounded-lg border text-xs flex items-center gap-1 transition-colors ${
+              showKeypad ? 'bg-[#FF3DCB]/20 border-[#FF3DCB] text-[#FF3DCB]' : 'bg-[#1B1B24] border-[#282836] text-gray-300'
+            }`}
+            title="Toggle Math Keyboard"
+          >
+            <Keyboard size={13} />
+            <span className="font-mono text-[11px]">Keypad</span>
+          </button>
+        </div>
+      )}
+
+      {/* Direct Type / Math Keypad Drawer */}
+      {(showKeypad || isMouseMode) && (
+        <div className="absolute bottom-16 left-1/2 transform -translate-x-1/2 z-30 w-11/12 max-w-xl bg-[#13131A]/95 backdrop-blur-md border border-[#282836] rounded-2xl p-3 shadow-2xl">
+          {/* Quick Direct Math Expression Input */}
+          <div className="flex items-center gap-2 mb-2">
+            <input
+              type="text"
+              value={directInputText}
+              onChange={(e) => setDirectInputText(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && handleDirectSubmit()}
+              placeholder="Yahan type karein (e.g. 2*x + 5 = 15 ya x^2 - 4)"
+              className="flex-1 bg-[#0B0B10] border border-[#282836] focus:border-[#C6FF3D] rounded-xl px-3 py-1.5 text-xs font-mono text-gray-100 focus:outline-none"
+            />
+            <button
+              onClick={handleDirectSubmit}
+              disabled={!directInputText.trim()}
+              className="px-3 py-1.5 rounded-xl bg-[#C6FF3D] hover:bg-[#b0f025] disabled:opacity-40 text-black text-xs font-semibold flex items-center gap-1 transition-all"
+            >
+              <Send size={12} />
+              <span>Submit Step</span>
+            </button>
+          </div>
+
+          {/* Math Quick-Buttons Grid */}
+          <div className="grid grid-cols-10 gap-1 text-[11px] font-mono">
+            {['x', '+', '-', '=', '*', '/', '^2', '(', ')', 'd/dx', 'int', '+ C', 'sin(x)', 'cos(x)', '2', '3', '4', '5', '0', '1'].map(sym => (
+              <button
+                key={sym}
+                onClick={() => handleSymbolClick(sym)}
+                className="py-1 rounded bg-[#1B1B24] hover:bg-[#282836] hover:text-[#C6FF3D] text-gray-300 border border-[#282836] transition-colors text-center"
+              >
+                {sym}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
   );
 });
 

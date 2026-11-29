@@ -1,3 +1,6 @@
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
 import { Router } from 'express';
 import { z } from 'zod';
 import { transcribeHandwrittenMath } from '../services/gemini.js';
@@ -5,13 +8,19 @@ import { verifyStep } from '../verifier/verifier.js';
 import { getMistakeHint } from '../services/hints.js';
 import { generatePracticeProblem } from '../services/practice.js';
 import { saveAttempt, getDeviceStats } from '../services/db.js';
+import { GoogleGenerativeAI } from '@google/generative-ai';
 import * as math from 'mathjs';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const ENV_FILE_PATH = path.resolve(__dirname, '../../.env');
 
 export const apiRouter = Router();
 
 // Validation Schemas
 const ReadLineSchema = z.object({
-  image: z.string().min(10, 'Valid base64 image data is required')
+  image: z.string().min(10, 'Valid base64 image data is required'),
+  directLatex: z.string().optional() // Allow direct typed step fallback
 });
 
 const VerifySchema = z.object({
@@ -48,7 +57,24 @@ const AttemptSchema = z.object({
  */
 apiRouter.post('/read-line', async (req, res) => {
   try {
-    const { image } = ReadLineSchema.parse(req.body);
+    const { image, directLatex } = ReadLineSchema.parse(req.body);
+
+    if (directLatex && directLatex.trim()) {
+      let mathjsStr = directLatex.trim();
+      // Basic sanitize
+      mathjsStr = mathjsStr.replace(/[×✕·]/g, '*').replace(/[−–]/g, '-');
+      mathjsStr = mathjsStr.replace(/(\d+)\s*([a-zA-Z(])/g, '$1*$2');
+      return res.json({
+        success: true,
+        data: {
+          latex: directLatex.trim(),
+          mathjs: mathjsStr,
+          confidence: 1.0,
+          ambiguous: []
+        }
+      });
+    }
+
     const result = await transcribeHandwrittenMath(image);
     return res.json({
       success: true,
@@ -237,5 +263,85 @@ apiRouter.post('/solve', (req, res) => {
     });
   } catch (err) {
     return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
+ * GET /api/config/status
+ * Reports current system status, API key presence, and device info
+ */
+apiRouter.get('/config/status', (req, res) => {
+  const key = process.env.GEMINI_API_KEY;
+  const hasValidKey = Boolean(key && key.trim() !== '' && key !== 'YOUR_GEMINI_API_KEY_HERE');
+
+  res.json({
+    success: true,
+    data: {
+      hasGeminiKey: hasValidKey,
+      keyMasked: hasValidKey ? `${key.substring(0, 6)}...${key.substring(key.length - 4)}` : null,
+      visionModel: 'gemini-2.0-flash / gemini-1.5-flash',
+      storageMode: process.env.SUPABASE_URL ? 'supabase' : 'local_json'
+    }
+  });
+});
+
+/**
+ * POST /api/config/key
+ * Saves Gemini API Key into environment and .env file directly from UI
+ */
+apiRouter.post('/config/key', async (req, res) => {
+  try {
+    const { apiKey } = req.body;
+    if (!apiKey || typeof apiKey !== 'string' || apiKey.trim().length < 15) {
+      return res.status(400).json({
+        success: false,
+        error: 'Please enter a valid Gemini API key (starts with AIzaSy...)'
+      });
+    }
+
+    const trimmedKey = apiKey.trim();
+
+    // Verify key by making a test call
+    try {
+      const genAI = new GoogleGenerativeAI(trimmedKey);
+      const model = genAI.getGenerativeModel({ model: 'gemini-1.5-flash' });
+      await model.generateContent('ping');
+    } catch (testErr) {
+      return res.status(400).json({
+        success: false,
+        error: `API Key verification failed: ${testErr.message}`
+      });
+    }
+
+    // Update runtime env
+    process.env.GEMINI_API_KEY = trimmedKey;
+
+    // Update .env file
+    try {
+      let envContent = '';
+      if (fs.existsSync(ENV_FILE_PATH)) {
+        envContent = fs.readFileSync(ENV_FILE_PATH, 'utf-8');
+      }
+
+      if (envContent.includes('GEMINI_API_KEY=')) {
+        envContent = envContent.replace(/GEMINI_API_KEY=.*/g, `GEMINI_API_KEY=${trimmedKey}`);
+      } else {
+        envContent += `\nGEMINI_API_KEY=${trimmedKey}\n`;
+      }
+
+      fs.writeFileSync(ENV_FILE_PATH, envContent, 'utf-8');
+    } catch (fileErr) {
+      console.warn('Could not write to .env file, active in runtime only:', fileErr.message);
+    }
+
+    return res.json({
+      success: true,
+      message: 'Gemini API Key successfully verified and saved!'
+    });
+  } catch (err) {
+    return res.status(500).json({
+      success: false,
+      error: err.message
+    });
   }
 });
