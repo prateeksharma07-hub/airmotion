@@ -10,9 +10,10 @@ import StatsModal from './components/StatsModal.jsx';
 import SolveModeModal from './components/SolveModeModal.jsx';
 import ReplayModal from './components/ReplayModal.jsx';
 import SettingsModal from './components/SettingsModal.jsx';
+import TrainerModal from './components/TrainerModal.jsx';
 import { readLineFromImage, verifyStepApi, getMistakeHintApi, saveAttemptApi } from './utils/api.js';
 import { getDeviceId } from './utils/deviceId.js';
-import { Sparkles, Lightbulb, PlayCircle, Video, Key, MousePointer, AlertCircle, X } from 'lucide-react';
+import { Sparkles, Lightbulb, PlayCircle, Video, Key, MousePointer, AlertCircle, X, GraduationCap } from 'lucide-react';
 
 export default function App() {
   // Core Notebook State
@@ -26,9 +27,11 @@ export default function App() {
   // Gesture Tracking State
   const [activeGestureState, setActiveGestureState] = useState(null);
   const [brightnessInfo, setBrightnessInfo] = useState(null);
+  const [customSensitivity, setCustomSensitivity] = useState({ pinchStart: 0.22, pinchRelease: 0.28 });
 
   // Modals
   const [isOnboardingOpen, setIsOnboardingOpen] = useState(false);
+  const [isTrainerOpen, setIsTrainerOpen] = useState(false);
   const [isPracticeOpen, setIsPracticeOpen] = useState(false);
   const [isStatsOpen, setIsStatsOpen] = useState(false);
   const [isSolveOpen, setIsSolveOpen] = useState(false);
@@ -306,6 +309,17 @@ export default function App() {
 
         {/* Top Action Buttons */}
         <div className="flex items-center gap-2">
+          {/* Air-Writing Trainer Button */}
+          <button
+            onClick={() => setIsTrainerOpen(true)}
+            className="px-2.5 py-1.5 rounded-lg bg-[#C6FF3D]/10 border border-[#C6FF3D]/40 hover:bg-[#C6FF3D]/20 text-[#C6FF3D] text-xs font-semibold flex items-center gap-1.5 transition-colors glow-lime"
+            title="Air-Writing Master Trainer: Pen Lift & Sensitivity"
+          >
+            <GraduationCap size={14} />
+            <span className="hidden sm:inline">Trainer & Accuracy</span>
+            <span className="sm:hidden">Trainer</span>
+          </button>
+
           {/* Mouse Mode Pill Switcher */}
           <button
             onClick={() => setIsMouseMode(!isMouseMode)}
@@ -401,6 +415,7 @@ export default function App() {
               onFistSubmit={handleSubmitLine}
               onBrightnessChecked={setBrightnessInfo}
               onCameraUnavailable={handleCameraUnavailable}
+              customSensitivity={customSensitivity}
               isRecording={isRecording}
               onRecordLandmark={handleRecordLandmark}
             />
@@ -449,6 +464,14 @@ export default function App() {
       </div>
 
       {/* Interactive Modals */}
+      <TrainerModal
+        isOpen={isTrainerOpen}
+        onClose={() => setIsTrainerOpen(false)}
+        activeGestureState={activeGestureState}
+        currentSensitivity={customSensitivity}
+        onUpdateSensitivity={setCustomSensitivity}
+      />
+
       <SettingsModal
         isOpen={isSettingsOpen}
         onClose={() => setIsSettingsOpen(false)}

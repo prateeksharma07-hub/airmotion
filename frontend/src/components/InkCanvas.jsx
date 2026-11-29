@@ -108,14 +108,45 @@ const InkCanvas = forwardRef(function InkCanvas({
       const { smoothedPoint, drawPoint, holdProgress, activeHoldGesture, handCenter, isPinching } = activeGestureState;
       const pointer = smoothedPoint || drawPoint;
 
+      // Precision Cursor: Dual-state Inking vs Pen-Lift Hover
       if (pointer) {
         ctx.save();
-        ctx.beginPath();
-        ctx.arc(pointer.x, pointer.y, isPinching ? 8 : 5, 0, Math.PI * 2);
-        ctx.fillStyle = isPinching ? '#C6FF3D' : 'rgba(198, 255, 61, 0.4)';
-        ctx.shadowColor = '#C6FF3D';
-        ctx.shadowBlur = 16;
-        ctx.fill();
+        if (isPinching) {
+          // INKING (Pen Down): Glowing neon lime core with inking aura
+          ctx.beginPath();
+          ctx.arc(pointer.x, pointer.y, 8, 0, Math.PI * 2);
+          ctx.fillStyle = '#C6FF3D';
+          ctx.shadowColor = '#C6FF3D';
+          ctx.shadowBlur = 18;
+          ctx.fill();
+
+          ctx.beginPath();
+          ctx.arc(pointer.x, pointer.y, 14, 0, Math.PI * 2);
+          ctx.strokeStyle = 'rgba(198, 255, 61, 0.5)';
+          ctx.lineWidth = 2;
+          ctx.stroke();
+
+          ctx.fillStyle = '#C6FF3D';
+          ctx.font = 'bold 11px Inter, sans-serif';
+          ctx.fillText('• INK', pointer.x + 16, pointer.y - 8);
+        } else {
+          // HOVER (Pen Lifted / Space): Dashed cyan targeting reticle (zero ink)
+          ctx.beginPath();
+          ctx.arc(pointer.x, pointer.y, 12, 0, Math.PI * 2);
+          ctx.strokeStyle = 'rgba(0, 240, 255, 0.75)';
+          ctx.lineWidth = 1.8;
+          ctx.setLineDash([4, 4]);
+          ctx.stroke();
+
+          ctx.beginPath();
+          ctx.arc(pointer.x, pointer.y, 3, 0, Math.PI * 2);
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fill();
+
+          ctx.fillStyle = '#00F0FF';
+          ctx.font = 'bold 11px Inter, sans-serif';
+          ctx.fillText('LIFTED (SPACE)', pointer.x + 16, pointer.y - 8);
+        }
         ctx.restore();
       }
 

@@ -32,6 +32,7 @@ export default function CameraView({
   onFistSubmit,
   onBrightnessChecked,
   onCameraUnavailable,
+  customSensitivity = null,
   isRecording = false,
   onRecordLandmark = null,
   showSkeleton = true
@@ -65,8 +66,8 @@ export default function CameraView({
       onPinchEnd,
       onPalmErase,
       onFistSubmit
-    });
-  }, [onPinchStart, onPinchMove, onPinchEnd, onPalmErase, onFistSubmit]);
+    }, customSensitivity || {});
+  }, [onPinchStart, onPinchMove, onPinchEnd, onPalmErase, onFistSubmit, customSensitivity]);
 
   // Check frame brightness
   const checkBrightness = useCallback((videoElement) => {
