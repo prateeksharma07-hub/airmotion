@@ -33,6 +33,33 @@ const InkCanvas = forwardRef(function InkCanvas({
     undoStroke: () => {
       setStrokes(prev => prev.slice(0, -1));
     },
+    eraseAt: (cx, cy, radius = 45) => {
+      setStrokes(prevStrokes => {
+        let modified = false;
+        const newStrokes = [];
+
+        for (const stroke of prevStrokes) {
+          let currentSubStroke = [];
+          for (const pt of stroke) {
+            const dist = Math.hypot(pt.x - cx, pt.y - cy);
+            if (dist > radius) {
+              currentSubStroke.push(pt);
+            } else {
+              modified = true;
+              if (currentSubStroke.length >= 2) {
+                newStrokes.push(currentSubStroke);
+              }
+              currentSubStroke = [];
+            }
+          }
+          if (currentSubStroke.length >= 2) {
+            newStrokes.push(currentSubStroke);
+          }
+        }
+
+        return modified ? newStrokes : prevStrokes;
+      });
+    },
     getStrokesCount: () => strokes.length + (currentStroke.length > 0 ? 1 : 0),
     getSnapshotPng: () => {
       const all = [...strokes];
@@ -150,11 +177,38 @@ const InkCanvas = forwardRef(function InkCanvas({
         ctx.restore();
       }
 
-      if (holdProgress > 0 && activeHoldGesture && handCenter) {
+      // 1. Spatial Air Duster Circle (Wipes only the area under the Open Palm)
+      if (activeGestureState.isOpenPalm && handCenter) {
+        const eraserRadius = Math.max(35, Math.min(80, (activeGestureState.scale || 100) * 0.45));
+        ctx.save();
+        // Translucent eraser fill
+        ctx.beginPath();
+        ctx.arc(handCenter.x, handCenter.y, eraserRadius, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(255, 61, 203, 0.16)';
+        ctx.fill();
+
+        // Dashed glowing pink ring
+        ctx.strokeStyle = '#FF3DCB';
+        ctx.lineWidth = 2.5;
+        ctx.setLineDash([6, 5]);
+        ctx.shadowColor = '#FF3DCB';
+        ctx.shadowBlur = 14;
+        ctx.stroke();
+
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = 'bold 11px Inter, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('AIR DUSTER (ERASING)', handCenter.x, handCenter.y - eraserRadius - 10);
+        ctx.restore();
+      }
+
+      // 2. Fist Submit Hold Ring (Hold 800ms to submit)
+      if (activeHoldGesture === 'fist' && holdProgress > 0 && handCenter) {
         const ringRadius = 50;
         const startAngle = -Math.PI / 2;
         const endAngle = startAngle + (Math.PI * 2 * holdProgress);
-        const ringColor = activeHoldGesture === 'fist' ? '#FF3DCB' : '#FFB800';
+        const ringColor = '#FF3DCB';
 
         ctx.save();
         ctx.beginPath();
@@ -175,9 +229,42 @@ const InkCanvas = forwardRef(function InkCanvas({
         ctx.font = 'bold 12px Inter, sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        const label = activeHoldGesture === 'fist' ? 'SUBMITTING...' : 'ERASING...';
-        ctx.fillText(label, handCenter.x, handCenter.y);
+        ctx.fillText('SUBMITTING...', handCenter.x, handCenter.y);
         ctx.restore();
+      }
+    }
+
+    // Run Real-Time Spatial Air Duster Point Deletion under the Palm
+    if (activeGestureState && !isMouseMode && activeGestureState.isOpenPalm && activeGestureState.handCenter) {
+      const { handCenter, scale } = activeGestureState;
+      const eraserRadius = Math.max(35, Math.min(80, (scale || 100) * 0.45));
+      const cx = handCenter.x;
+      const cy = handCenter.y;
+
+      let modified = false;
+      const newStrokes = [];
+
+      for (const stroke of strokes) {
+        let currentSubStroke = [];
+        for (const pt of stroke) {
+          const dist = Math.hypot(pt.x - cx, pt.y - cy);
+          if (dist > eraserRadius) {
+            currentSubStroke.push(pt);
+          } else {
+            modified = true;
+            if (currentSubStroke.length >= 2) {
+              newStrokes.push(currentSubStroke);
+            }
+            currentSubStroke = [];
+          }
+        }
+        if (currentSubStroke.length >= 2) {
+          newStrokes.push(currentSubStroke);
+        }
+      }
+
+      if (modified) {
+        setStrokes(newStrokes);
       }
     }
   }, [strokes, currentStroke, activeGestureState, isMouseMode, width, height]);

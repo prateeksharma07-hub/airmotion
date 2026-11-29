@@ -330,21 +330,13 @@ export class GestureStateMachine {
       this.fistTriggered = false;
     }
 
-    // 2. Handle Open Palm (Erase) Hold
-    if (isOpenPalm) {
-      if (!this.palmHoldStartTime) {
-        this.palmHoldStartTime = nowMs;
-        this.palmTriggered = false;
-      }
-      const elapsed = nowMs - this.palmHoldStartTime;
-      const targetHold = this.customConfig.palmHoldMs || GESTURE_CONFIG.PALM_HOLD_MS;
-      holdProgress = Math.min(1.0, elapsed / targetHold);
+    // 2. Handle Open Palm (Spatial Targeted Air Duster)
+    if (isOpenPalm && handCenter) {
+      const eraserRadius = Math.max(35, Math.min(80, (rawState.scale || 100) * 0.45));
       activeHoldGesture = 'palm';
-
-      if (elapsed >= targetHold && !this.palmTriggered) {
-        this.palmTriggered = true;
-        this.callbacks.onPalmErase?.();
-      }
+      holdProgress = 1.0;
+      this.callbacks.onSpatialErase?.({ x: handCenter.x, y: handCenter.y, radius: eraserRadius });
+      this.callbacks.onPalmErase?.({ x: handCenter.x, y: handCenter.y, radius: eraserRadius });
     } else {
       this.palmHoldStartTime = null;
       this.palmTriggered = false;

@@ -30,22 +30,16 @@ export default function GestureLegend({
           </div>
         </div>
 
-        {/* Open Palm / Erase */}
+        {/* Open Palm / Spatial Air Duster */}
         <div className={`relative flex items-center gap-2 px-3 py-1.5 rounded-lg border transition-all overflow-hidden ${
           activeHoldGesture === 'palm' && !isMouseMode
-            ? 'bg-amber-500/15 border-amber-400 text-amber-300'
+            ? 'bg-[#FF3DCB]/15 border-[#FF3DCB] text-[#FF3DCB] glow-magenta'
             : 'bg-[#1B1B24] border-[#282836] text-gray-400'
         }`}>
-          {activeHoldGesture === 'palm' && holdProgress > 0 && !isMouseMode && (
-            <div
-              className="absolute left-0 bottom-0 top-0 bg-amber-500/25 transition-all duration-75"
-              style={{ width: `${Math.round(holdProgress * 100)}%` }}
-            />
-          )}
-          <Hand size={14} className={activeHoldGesture === 'palm' && !isMouseMode ? 'text-amber-400 animate-pulse' : ''} />
+          <Hand size={14} className={activeHoldGesture === 'palm' && !isMouseMode ? 'text-[#FF3DCB] animate-pulse' : ''} />
           <div className="relative z-10">
             <span className="font-semibold text-gray-200">Open Palm</span>
-            <span className="ml-1 text-[11px] opacity-75">= Erase (600ms)</span>
+            <span className="ml-1 text-[11px] opacity-75">= Air Duster (Targeted Erase)</span>
           </div>
         </div>
 

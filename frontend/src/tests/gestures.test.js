@@ -122,10 +122,10 @@ test('GestureStateMachine: triggers Fist submit after hold duration', () => {
   assert.equal(submitted, true);
 });
 
-test('GestureStateMachine: triggers Palm erase after hold duration', () => {
-  let erased = false;
+test('GestureStateMachine: triggers spatial palm erase at hand position', () => {
+  let eraseData = null;
   const sm = new GestureStateMachine({
-    onPalmErase: () => { erased = true; }
+    onSpatialErase: (data) => { eraseData = data; }
   });
 
   const palm = createMockLandmarks({
@@ -134,8 +134,8 @@ test('GestureStateMachine: triggers Palm erase after hold duration', () => {
   });
 
   sm.processFrame(palm, 1000);
-  assert.equal(erased, false);
-
-  sm.processFrame(palm, 1600);
-  assert.equal(erased, true);
+  assert.ok(eraseData !== null);
+  assert.ok(typeof eraseData.x === 'number');
+  assert.ok(typeof eraseData.y === 'number');
+  assert.ok(eraseData.radius > 20);
 });
