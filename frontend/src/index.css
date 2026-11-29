@@ -1,0 +1,67 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+}
+
+body {
+  margin: 0;
+  background-color: #0B0B10;
+  font-family: 'Inter', system-ui, sans-serif;
+  overflow-x: hidden;
+}
+
+/* Custom glowing effects */
+.glow-lime {
+  box-shadow: 0 0 20px rgba(198, 255, 61, 0.35);
+}
+
+.glow-magenta {
+  box-shadow: 0 0 20px rgba(255, 61, 203, 0.35);
+}
+
+.glow-red {
+  box-shadow: 0 0 20px rgba(255, 45, 85, 0.4);
+}
+
+.text-glow-lime {
+  text-shadow: 0 0 10px rgba(198, 255, 61, 0.6);
+}
+
+.text-glow-magenta {
+  text-shadow: 0 0 10px rgba(255, 61, 203, 0.6);
+}
+
+/* Red pen animated circle SVG */
+.red-pen-circle {
+  stroke-dasharray: 1000;
+  stroke-dashoffset: 1000;
+  animation: drawCircle 0.75s ease-out forwards;
+}
+
+@keyframes drawCircle {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+/* Scrollbar styles */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #13131A;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #282836;
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #3F3F54;
+}
