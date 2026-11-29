@@ -217,13 +217,12 @@ const InkCanvas = forwardRef(function InkCanvas({
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerLeave={handlePointerUp}
-        className={`w-full h-full touch-none ${
-          isMouseMode
+        className={`w-full h-full touch-none ${isMouseMode
             ? tool === 'eraser'
               ? 'cursor-cell'
               : 'cursor-crosshair'
             : 'pointer-events-none'
-        }`}
+          }`}
       />
 
       {/* Mouse Mode Floating Toolbar */}
@@ -233,18 +232,16 @@ const InkCanvas = forwardRef(function InkCanvas({
           <div className="flex bg-[#1B1B24] rounded-lg p-0.5 border border-[#282836]">
             <button
               onClick={() => setTool('pen')}
-              className={`p-1.5 rounded-md text-xs transition-colors ${
-                tool === 'pen' ? 'bg-[#C6FF3D] text-black font-semibold' : 'text-gray-400 hover:text-white'
-              }`}
+              className={`p-1.5 rounded-md text-xs transition-colors ${tool === 'pen' ? 'bg-[#C6FF3D] text-black font-semibold' : 'text-gray-400 hover:text-white'
+                }`}
               title="Pen Tool"
             >
               <Pen size={14} />
             </button>
             <button
               onClick={() => setTool('eraser')}
-              className={`p-1.5 rounded-md text-xs transition-colors ${
-                tool === 'eraser' ? 'bg-[#FF2D55] text-white font-semibold' : 'text-gray-400 hover:text-white'
-              }`}
+              className={`p-1.5 rounded-md text-xs transition-colors ${tool === 'eraser' ? 'bg-[#FF2D55] text-white font-semibold' : 'text-gray-400 hover:text-white'
+                }`}
               title="Eraser Tool (drag to erase)"
             >
               <Eraser size={14} />
@@ -261,9 +258,8 @@ const InkCanvas = forwardRef(function InkCanvas({
               <button
                 key={b.size}
                 onClick={() => setBrushSize(b.size)}
-                className={`px-1.5 py-0.5 rounded text-[10px] font-mono transition-colors ${
-                  brushSize === b.size ? 'bg-white/20 text-[#C6FF3D] font-bold' : 'text-gray-400'
-                }`}
+                className={`px-1.5 py-0.5 rounded text-[10px] font-mono transition-colors ${brushSize === b.size ? 'bg-white/20 text-[#C6FF3D] font-bold' : 'text-gray-400'
+                  }`}
               >
                 {b.label}
               </button>
@@ -277,9 +273,8 @@ const InkCanvas = forwardRef(function InkCanvas({
                 key={c}
                 onClick={() => setBrushColor(c)}
                 style={{ backgroundColor: c }}
-                className={`w-3.5 h-3.5 rounded-full transition-transform ${
-                  brushColor === c ? 'scale-125 ring-2 ring-white' : 'opacity-70 hover:opacity-100'
-                }`}
+                className={`w-3.5 h-3.5 rounded-full transition-transform ${brushColor === c ? 'scale-125 ring-2 ring-white' : 'opacity-70 hover:opacity-100'
+                  }`}
               />
             ))}
           </div>
@@ -287,9 +282,8 @@ const InkCanvas = forwardRef(function InkCanvas({
           {/* Toggle Virtual Math Keyboard */}
           <button
             onClick={() => setShowKeypad(!showKeypad)}
-            className={`px-2 py-1 rounded-lg border text-xs flex items-center gap-1 transition-colors ${
-              showKeypad ? 'bg-[#FF3DCB]/20 border-[#FF3DCB] text-[#FF3DCB]' : 'bg-[#1B1B24] border-[#282836] text-gray-300'
-            }`}
+            className={`px-2 py-1 rounded-lg border text-xs flex items-center gap-1 transition-colors ${showKeypad ? 'bg-[#FF3DCB]/20 border-[#FF3DCB] text-[#FF3DCB]' : 'bg-[#1B1B24] border-[#282836] text-gray-300'
+              }`}
             title="Toggle Math Keyboard"
           >
             <Keyboard size={13} />
