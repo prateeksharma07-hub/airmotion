@@ -1,6 +1,11 @@
 # Riftwright
 
-Riftwright is AirMotion's webcam puzzle game. Redirect energy around a bulkhead and moving debris to power the shield relay. Then time a second shot through the rotating coolant port. Try to finish in two pulses.
+Riftwright is AirMotion's four-mission webcam puzzle game. Power the shield relay, then time a shot through the rotating coolant port. Completing a mission unlocks the next one, and your browser remembers your fewest pulses per mission.
+
+1. **The Rotating Reactor** introduces the reflector and coolant shield.
+2. **Gravity Drift** takes the reflector offline and requires the gravity well.
+3. **Debris Crossing** introduces two moving obstacles.
+4. **The Final Aperture** combines offset bulkheads with a smaller opening.
 
 ```sh
 npm --prefix frontend ci

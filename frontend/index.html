@@ -13,21 +13,25 @@
 <title>Riftwright — Rotating Reactor</title>
 <style>
 :root{color-scheme:dark;--cyan:#73f3de;--gold:#ffbd70;--ink:#0a1017;--muted:#a6b8c7}
-*{box-sizing:border-box}body{margin:0;background:#080c12;color:#e9f4fa;font:16px system-ui,sans-serif}main{max-width:1350px;margin:auto;padding:clamp(16px,4vw,48px)}footer{display:flex;gap:16px;margin-top:18px}footer a{color:var(--muted);font-size:14px}header{display:flex;align-items:end;justify-content:space-between;flex-wrap:wrap;gap:16px;margin-bottom:24px}h1{font-size:clamp(42px,8vw,92px);line-height:.9;letter-spacing:-.075em;margin:0}h2{margin:8px 0;font-size:25px}.label{color:var(--cyan);font:700 12px ui-monospace,monospace;letter-spacing:.16em;text-transform:uppercase}p{color:var(--muted);line-height:1.5;margin:8px 0 14px}.layout{display:grid;grid-template-columns:minmax(0,1fr) 265px;gap:16px}section,aside{border:1px solid #253747;background:var(--ink);border-radius:12px;overflow:hidden}aside{padding:18px}canvas{width:100%;display:block;touch-action:none;background:#101c28}video{width:100%;border-radius:6px;transform:scaleX(-1)}.bar{display:flex;gap:8px;flex-wrap:wrap;padding:12px}.primary,button{font:600 14px system-ui;padding:10px 14px;min-height:44px;border:1px solid #38506a;border-radius:6px;background:#172434;color:#efffff;cursor:pointer}.primary{background:var(--cyan);color:#092019;border-color:transparent}button:disabled{opacity:.5;cursor:default}button:focus-visible{outline:2px solid var(--gold);outline-offset:3px}#status{padding:0 14px;min-height:3em}#camStatus{min-height:3em}kbd{color:var(--gold)}li{margin:8px 0;color:var(--muted)}ol{padding-left:20px}.controls{font-size:14px}.controls strong{color:#eef7ff}@media(max-width:850px){.layout{grid-template-columns:1fr}}
+*{box-sizing:border-box}body{margin:0;background:#080c12;color:#e9f4fa;font:16px system-ui,sans-serif}main{max-width:1350px;margin:auto;padding:clamp(16px,4vw,48px)}footer{display:flex;gap:16px;margin-top:18px}footer a{color:var(--muted);font-size:14px}header{display:flex;align-items:end;justify-content:space-between;flex-wrap:wrap;gap:16px;margin-bottom:24px}h1{font-size:clamp(42px,8vw,92px);line-height:.9;letter-spacing:-.075em;margin:0}h2{margin:8px 0;font-size:25px}.label{color:var(--cyan);font:700 12px ui-monospace,monospace;letter-spacing:.16em;text-transform:uppercase}p{color:var(--muted);line-height:1.5;margin:8px 0 14px}.layout{display:grid;grid-template-columns:minmax(0,1fr) 265px;gap:16px}section,aside{border:1px solid #253747;background:var(--ink);border-radius:12px;overflow:hidden}aside{padding:18px}canvas{width:100%;display:block;touch-action:none;background:#101c28}video{width:100%;border-radius:6px;transform:scaleX(-1)}.bar:not([hidden]){display:flex;gap:8px;flex-wrap:wrap;padding:12px}.primary,button{font:600 14px system-ui;padding:10px 14px;min-height:44px;border:1px solid #38506a;border-radius:6px;background:#172434;color:#efffff;cursor:pointer}.primary{background:var(--cyan);color:#092019;border-color:transparent}button:disabled{opacity:.5;cursor:default}select{display:block;width:100%;margin-top:8px;padding:9px;color:#efffff;background:#172434;border:1px solid #38506a;border-radius:6px;font:inherit} button:focus-visible{outline:2px solid var(--gold);outline-offset:3px}#status{padding:0 14px;min-height:3em}#camStatus{min-height:3em}kbd{color:var(--gold)}li{margin:8px 0;color:var(--muted)}ol{padding-left:20px}.controls{font-size:14px}.controls strong{color:#eef7ff}@media(max-width:850px){.layout{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
 <main>
-<header><div><div class="label">AirMotion</div><h1>Riftwright</h1></div><div><h2>The Rotating Reactor</h2></div></header>
+<header><div><div class="label">AirMotion</div><h1>Riftwright</h1></div><div><div class="label" id="missionNumber"></div><h2 id="missionTitle">The Rotating Reactor</h2></div></header>
 <div class="layout">
 <section aria-label="Reactor chamber">
 <canvas id="arena" width="960" height="460" aria-label="Reactor playfield"></canvas>
 <div class="bar"><button class="primary" id="fire">Launch pulse</button><button id="pause">Pause</button><button id="reset">Restart</button><button id="aimUp">Tilt ↶</button><button id="aimDown">Tilt ↷</button></div>
 <p id="status" role="status"></p>
+<div id="missionActions" class="bar" hidden><button class="primary" id="nextMission">Next mission</button></div>
 </section>
 <aside>
-<div class="label">Mission</div>
+<label class="label" for="missionSelect">Select mission</label>
+<select id="missionSelect"></select>
+<p id="missionBrief"></p>
 <p id="shots">Pulses launched: 0</p>
+<p id="best"></p>
 <ol><li id="goal1">Power the shield relay.</li><li id="goal2">Hit the coolant port through its rotating opening.</li></ol>
 <hr>
 <button id="camera">Enable webcam</button>
