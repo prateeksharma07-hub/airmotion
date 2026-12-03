@@ -5,7 +5,7 @@ import { createClient } from '@supabase/supabase-js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const DATA_DIR = path.resolve(__dirname, '../../data');
+const DATA_DIR = process.env.AIR_MATH_DATA_DIR || path.resolve(__dirname, '../../data');
 const STORE_PATH = path.join(DATA_DIR, 'store.json');
 
 // Ensure data folder exists
@@ -95,7 +95,7 @@ export async function saveAttempt({ deviceId, topic, problemLatex, score = 0, li
 
   if (supabase) {
     try {
-      await supabase.from('attempts').insert([{
+      const { error: attemptError } = await supabase.from('attempts').insert([{
         id: attemptId,
         device_id: deviceId,
         topic,
@@ -104,6 +104,7 @@ export async function saveAttempt({ deviceId, topic, problemLatex, score = 0, li
         created_at: now
       }]);
 
+      if (attemptError) throw attemptError;
       if (lines.length > 0) {
         const lineRows = lines.map((l, idx) => ({
           id: `line_${attemptId}_${idx}`,
@@ -115,7 +116,8 @@ export async function saveAttempt({ deviceId, topic, problemLatex, score = 0, li
           mistake_type: l.mistakeType || null,
           hint: l.hint || null
         }));
-        await supabase.from('lines').insert(lineRows);
+        const { error: lineError } = await supabase.from('lines').insert(lineRows);
+        if (lineError) throw lineError;
       }
       return { id: attemptId, success: true };
     } catch (err) {

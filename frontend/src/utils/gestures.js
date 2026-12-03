@@ -35,7 +35,7 @@ export const GESTURE_CONFIG = {
   PINCH_START_RATIO: 0.22,    // Pinch start (pen down)
   PINCH_RELEASE_RATIO: 0.28,  // Crisp pen lift (prevents connecting strokes between characters!)
   PALM_HOLD_MS: 500,          // Open palm erase hold
-  FIST_HOLD_MS: 750,          // Fist submit hold
+  FIST_HOLD_MS: 80,           // Debounce a newly closed fist
   MAX_GLITCH_JUMP_PX: 140,    // Single frame tracking glitch rejection
   HOOK_SUPPRESSION_POINTS: 2  // Discard trailing flick points on pen lift
 };
@@ -62,6 +62,15 @@ export function normalizeToPixels(landmarks, width, height, isMirrored = true) {
   }));
 }
 
+export function mapVideoLandmarks(landmarks, width, height, sourceWidth, sourceHeight) {
+  if (!landmarks?.length || !width || !height || !sourceWidth || !sourceHeight) return [];
+  const scale = Math.max(width / sourceWidth, height / sourceHeight);
+  const videoWidth = sourceWidth * scale, videoHeight = sourceHeight * scale;
+  return normalizeToPixels(landmarks, videoWidth, videoHeight).map(point => ({
+    ...point, x: point.x + (width - videoWidth) / 2, y: point.y + (height - videoHeight) / 2
+  }));
+}
+
 /**
  * Calculate hand scale = distance(wrist, middle_finger_MCP)
  */
@@ -70,7 +79,7 @@ export function computeHandScale(pixelLandmarks) {
   const wrist = pixelLandmarks[LANDMARK.WRIST];
   const middleMcp = pixelLandmarks[LANDMARK.MIDDLE_MCP];
   const d = distance2D(wrist, middleMcp);
-  return d > 15 ? d : 100;
+  return Math.max(10, d);
 }
 
 /**
@@ -129,7 +138,7 @@ class LowPassFilter {
  * Low smoothing at high speed (eliminates lag during fast strokes and repositioning)
  */
 export class OneEuroPointFilter {
-  constructor({ minCutoff = 1.2, beta = 0.05, dCutoff = 1.0 } = {}) {
+  constructor({ minCutoff = 1.65, beta = 0.065, dCutoff = 1.0 } = {}) {
     this.minCutoff = minCutoff;
     this.beta = beta;
     this.dCutoff = dCutoff;
@@ -140,6 +149,7 @@ export class OneEuroPointFilter {
     this.dyFilter = new LowPassFilter();
     this.lastTime = null;
     this.lastPoint = null;
+    this.jumpCandidate = null;
   }
 
   alpha(rate, cutoff) {
@@ -155,10 +165,11 @@ export class OneEuroPointFilter {
     this.dyFilter.reset();
     this.lastTime = null;
     this.lastPoint = null;
+    this.jumpCandidate = null;
   }
 
   filter(point, timestamp = performance.now()) {
-    if (!this.lastTime || !this.lastPoint) {
+    if (this.lastTime === null || !this.lastPoint) {
       this.lastTime = timestamp;
       this.lastPoint = { ...point };
       this.xFilter.filter(point.x);
@@ -167,14 +178,21 @@ export class OneEuroPointFilter {
     }
 
     const dt = Math.max(0.001, (timestamp - this.lastTime) / 1000.0);
-    this.lastTime = timestamp;
     const rate = 1.0 / dt;
 
     // Check glitch leap
     const jump = distance2D(point, this.lastPoint);
-    if (jump > GESTURE_CONFIG.MAX_GLITCH_JUMP_PX) {
-      return { ...this.lastPoint };
+    const jumpLimit = Math.max(65, 2500 * dt);
+    if (dt > .18 || (jump > jumpLimit && this.jumpCandidate && distance2D(this.jumpCandidate, point) < 45)) {
+      this.reset();
+      return { ...this.filter(point, timestamp), reacquired: true };
     }
+    if (jump > jumpLimit) {
+      this.jumpCandidate = point;
+      return { ...this.lastPoint, ignored: true };
+    }
+    this.jumpCandidate = null;
+    this.lastTime = timestamp;
 
     // Derivative (speed)
     const dx = (point.x - this.lastPoint.x) * rate;
@@ -237,8 +255,14 @@ export function detectRawGesture(pixelLandmarks, wasPinching = false, customConf
   const allFourExtended = fingers.index && fingers.middle && fingers.ring && fingers.pinky;
   const allFourFolded = !fingers.index && !fingers.middle && !fingers.ring && !fingers.pinky;
 
+  const wrist = pixelLandmarks[LANDMARK.WRIST];
+  const knuckle = pixelLandmarks[LANDMARK.MIDDLE_MCP];
+  const indexReach = ((indexTip.x - wrist.x) * (knuckle.x - wrist.x) +
+    (indexTip.y - wrist.y) * (knuckle.y - wrist.y)) / (scale * scale);
+  // A tucked index can touch the thumb in a closed fist. An extended pinch writes instead.
+  const isFist = allFourFolded && (!isPinching || indexReach <= 1);
+  if (isFist) isPinching = false;
   const isOpenPalm = allFourExtended && !isPinching;
-  const isFist = allFourFolded;
 
   let gesture = 'none';
   if (isPinching) {
@@ -287,6 +311,8 @@ export class GestureStateMachine {
 
     // Buffer for hook artifact suppression on pen lift
     this.strokeBuffer = [];
+    this.lastTrackedAt = null;
+    this.lastGesture = null;
   }
 
   setSensitivity(config) {
@@ -301,9 +327,14 @@ export class GestureStateMachine {
     this.fistTriggered = false;
     this.palmTriggered = false;
     this.strokeBuffer = [];
+    this.lastTrackedAt = null;
+    this.lastGesture = null;
   }
 
   processFrame(pixelLandmarks, nowMs = performance.now()) {
+    if (pixelLandmarks?.length >= 21) this.lastTrackedAt = nowMs;
+    else if (this.lastTrackedAt !== null && nowMs - this.lastTrackedAt < 70 && this.lastGesture) return this.lastGesture;
+
     const rawState = detectRawGesture(pixelLandmarks, this.wasPinching, this.customConfig);
     const { isPinching, isOpenPalm, isFist, drawPoint, handCenter } = rawState;
 
@@ -312,7 +343,7 @@ export class GestureStateMachine {
 
     // 1. Handle Fist (Submit) Hold
     if (isFist) {
-      if (!this.fistHoldStartTime) {
+      if (this.fistHoldStartTime === null) {
         this.fistHoldStartTime = nowMs;
         this.fistTriggered = false;
       }
@@ -332,7 +363,7 @@ export class GestureStateMachine {
 
     // 2. Handle Open Palm (Spatial Targeted Air Duster)
     if (isOpenPalm && handCenter) {
-      const eraserRadius = Math.max(35, Math.min(80, (rawState.scale || 100) * 0.45));
+      const eraserRadius = Math.max(22, Math.min(58, (rawState.scale || 80) * .45));
       activeHoldGesture = 'palm';
       holdProgress = 1.0;
       this.callbacks.onSpatialErase?.({ x: handCenter.x, y: handCenter.y, radius: eraserRadius });
@@ -349,7 +380,11 @@ export class GestureStateMachine {
       smoothedPoint = this.oneEuroFilter.filter(drawPoint, nowMs);
     }
 
-    if (isPinching && smoothedPoint) {
+    if (isPinching && smoothedPoint && !smoothedPoint.ignored) {
+      if (smoothedPoint.reacquired && this.wasPinching) {
+        this.callbacks.onPinchEnd?.(0);
+        this.wasPinching = false;
+      }
       if (!this.wasPinching) {
         // PEN DOWN: Start fresh stroke
         this.strokeBuffer = [smoothedPoint];
@@ -357,24 +392,20 @@ export class GestureStateMachine {
       } else {
         // PEN DOWN: Continue stroke
         this.strokeBuffer.push(smoothedPoint);
+        if (this.strokeBuffer.length > 5) this.strokeBuffer.shift();
         this.callbacks.onPinchMove?.(smoothedPoint);
       }
-    } else {
-      if (this.wasPinching) {
-        // PEN LIFTED (Separation between characters!)
-        // Suppress last 1-2 trailing hook/flick points caused by finger separation motion
-        const hookCount = GESTURE_CONFIG.HOOK_SUPPRESSION_POINTS;
-        if (this.strokeBuffer.length > hookCount + 1) {
-          this.strokeBuffer.splice(-hookCount);
-        }
-        this.callbacks.onPinchEnd?.();
-        this.strokeBuffer = [];
-      }
+    } else if (!isPinching && this.wasPinching) {
+      const [a, b, c] = this.strokeBuffer.slice(-3);
+      const turn = a && b && c && (b.x - a.x) * (c.x - b.x) + (b.y - a.y) * (c.y - b.y) < 0;
+      const trim = turn && distance2D(b, c) > Math.max(5, distance2D(a, b) * 1.25) ? 1 : 0;
+      this.callbacks.onPinchEnd?.(trim);
+      this.strokeBuffer = [];
     }
 
     this.wasPinching = isPinching;
 
-    return {
+    this.lastGesture = {
       ...rawState,
       smoothedPoint,
       holdProgress,
@@ -383,5 +414,6 @@ export class GestureStateMachine {
       isPenDown: isPinching,
       speed: smoothedPoint?.speed || 0
     };
+    return this.lastGesture;
   }
 }

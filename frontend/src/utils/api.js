@@ -1,68 +1,21 @@
-const BASE_URL = '/api';
+const API = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '') + '/api';
 
-export async function readLineFromImage(imageBase64, directLatex = null) {
-  const res = await fetch(`${BASE_URL}/read-line`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ image: imageBase64, directLatex })
+async function request(path, body) {
+  const response = await fetch(API + path, body == null ? undefined : {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
   });
-  const data = await res.json();
-  if (!data.success) throw new Error(data.error || 'Failed to transcribe line');
-  return data.data;
+  const payload = await response.json().catch(() => null);
+  if (!payload?.success) {
+    throw new Error(payload?.error || 'AirMath could not reach the backend. Check that the server is running.');
+  }
+  return payload.data;
 }
 
-export async function verifyStepApi({ topic, problem, previousLine, currentLine }) {
-  const res = await fetch(`${BASE_URL}/verify`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ topic, problem, previousLine, currentLine })
-  });
-  const data = await res.json();
-  if (!data.success) throw new Error(data.error || 'Failed to verify step');
-  return data.data;
-}
-
-export async function getMistakeHintApi({ prevLine, studentLine, reference, topic }) {
-  const res = await fetch(`${BASE_URL}/hint`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ prevLine, studentLine, reference, topic })
-  });
-  const data = await res.json();
-  if (!data.success) throw new Error(data.error || 'Failed to get hint');
-  return data.data;
-}
-
-export async function saveAttemptApi(payload) {
-  const res = await fetch(`${BASE_URL}/attempts`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload)
-  });
-  return res.json();
-}
-
-export async function getDeviceStatsApi(deviceId) {
-  const res = await fetch(`${BASE_URL}/stats?deviceId=${encodeURIComponent(deviceId)}`);
-  const data = await res.json();
-  if (!data.success) throw new Error(data.error || 'Failed to fetch stats');
-  return data.data;
-}
-
-export async function getPracticeProblemApi(topic = 'equation', level = 'easy') {
-  const res = await fetch(`${BASE_URL}/practice?topic=${topic}&level=${level}`);
-  const data = await res.json();
-  if (!data.success) throw new Error(data.error || 'Failed to generate practice');
-  return data.data;
-}
-
-export async function getSolveStepsApi(problem, topic) {
-  const res = await fetch(`${BASE_URL}/solve`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ problem, topic })
-  });
-  const data = await res.json();
-  if (!data.success) throw new Error(data.error || 'Failed to solve problem');
-  return data.data;
-}
+export const getApiStatus = () => request('/config/status');
+export const readLineFromImage = (image, directLatex) => request('/read-line', { image: image || undefined, directLatex });
+export const verifyStepApi = payload => request('/verify', payload);
+export const getMistakeHintApi = payload => request('/hint', payload);
+export const saveAttemptApi = payload => request('/attempts', payload);
+export const getDeviceStatsApi = deviceId => request('/stats?' + new URLSearchParams({ deviceId }));
+export const getPracticeProblemApi = (topic = 'equation', level = 'easy') => request('/practice?' + new URLSearchParams({ topic, level }));
+export const getSolveStepsApi = (problem, topic = 'auto') => request('/solve', { problem, topic });

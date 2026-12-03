@@ -1,4 +1,5 @@
 import * as math from 'mathjs';
+import { normalizeInput, parseExpression, parseProblem, solveMath } from '../services/solver.js';
 
 /**
  * AirMath Symbolic & Numeric Equivalence Verifier
@@ -49,15 +50,15 @@ function generateTestPoints(varNames, count = 10, range = [-3, 3]) {
   const [min, max] = range;
   
   // deterministic seed points + random points for stability & coverage
-  const fixedVals = [-2.5, -1.5, -0.75, 0.5, 1.25, 2.1, 2.8, -0.2, 1.8, -2.1];
+  const fixedVals = [-2.5, -1.5, -0.75, 0, 0.5, 1.25, 2.1, 2.8, -0.2, 1.8, -2.1, 2.5];
   
   for (let i = 0; i < count; i++) {
     const scope = {};
-    for (const v of varNames) {
+    for (const [index, variable] of varNames.entries()) {
       if (i < fixedVals.length) {
-        scope[v] = fixedVals[i];
+        scope[variable] = fixedVals[(i + 5 * index) % fixedVals.length];
       } else {
-        scope[v] = min + Math.random() * (max - min);
+        scope[variable] = min + Math.random() * (max - min);
       }
     }
     points.push(scope);
@@ -70,10 +71,21 @@ function generateTestPoints(varNames, count = 10, range = [-3, 3]) {
  * Tolerance: |a - b| <= 1e-6 * max(1, |a|, |b|)
  * Minimum 5 valid evaluations required
  */
+const compileExpression = expression => parseExpression(normalizeInput(expression)).compile();
+
+function evaluateReal(compiled, scope) {
+  try {
+    const result = compiled.evaluate(scope);
+    return typeof result === 'number' && Number.isFinite(result) ? result : null;
+  } catch {
+    return null;
+  }
+}
+
 export function areExpressionsNumericallyEquivalent(expr1Str, expr2Str, customVars = null) {
   try {
-    const compiled1 = math.compile(expr1Str);
-    const compiled2 = math.compile(expr2Str);
+    const compiled1 = compileExpression(expr1Str);
+    const compiled2 = compileExpression(expr2Str);
 
     const vars1 = extractVariables(expr1Str);
     const vars2 = extractVariables(expr2Str);
@@ -83,8 +95,7 @@ export function areExpressionsNumericallyEquivalent(expr1Str, expr2Str, customVa
     if (allVars.length === 0) {
       const val1 = compiled1.evaluate({});
       const val2 = compiled2.evaluate({});
-      if (typeof val1 !== 'number' || typeof val2 !== 'number') return false;
-      if (isNaN(val1) || isNaN(val2) || !isFinite(val1) || !isFinite(val2)) return false;
+      if (!Number.isFinite(val1) || !Number.isFinite(val2)) return null;
       const tol = 1e-6 * Math.max(1, Math.abs(val1), Math.abs(val2));
       return Math.abs(val1 - val2) <= tol;
     }
@@ -92,28 +103,21 @@ export function areExpressionsNumericallyEquivalent(expr1Str, expr2Str, customVa
     const testPoints = generateTestPoints(allVars, 12);
     let validEvaluations = 0;
 
+    let domainMismatch = false;
+
     for (const scope of testPoints) {
-      try {
-        const val1 = compiled1.evaluate(scope);
-        const val2 = compiled2.evaluate(scope);
-
-        // Skip non-numbers, NaN, or non-finite results (e.g. division by zero, domain error)
-        if (typeof val1 !== 'number' || typeof val2 !== 'number') continue;
-        if (isNaN(val1) || isNaN(val2) || !isFinite(val1) || !isFinite(val2)) continue;
-
-        const tol = 1e-6 * Math.max(1, Math.abs(val1), Math.abs(val2));
-        if (Math.abs(val1 - val2) > tol) {
-          return false; // Clear mismatch
-        }
-        validEvaluations++;
-      } catch {
-        // Evaluation error for this point (e.g. sqrt(-x)), skip
+      const val1 = evaluateReal(compiled1, scope);
+      const val2 = evaluateReal(compiled2, scope);
+      if (val1 === null || val2 === null) {
+        domainMismatch ||= val1 !== val2;
         continue;
       }
+      const tol = 1e-6 * Math.max(1, Math.abs(val1), Math.abs(val2));
+      if (Math.abs(val1 - val2) > tol) return false;
+      validEvaluations++;
     }
 
-    // Require at least 5 valid points to declare equivalent
-    return validEvaluations >= 5;
+    return validEvaluations >= 5 && !domainMismatch ? true : null;
   } catch {
     return null; // parse or compile failed
   }
@@ -123,7 +127,7 @@ export function areExpressionsNumericallyEquivalent(expr1Str, expr2Str, customVa
  * Parse an equation string into left and right expressions: "L = R"
  */
 export function parseEquation(eqStr) {
-  if (!eqStr.includes('=')) return null;
+  if (typeof eqStr !== 'string' || !eqStr.includes('=')) return null;
   const parts = eqStr.split('=');
   if (parts.length !== 2) return null;
   const left = parts[0].trim();
@@ -138,8 +142,33 @@ export function parseEquation(eqStr) {
  * If f/g is constant across all valid points, step is algebraically valid.
  * Or if student reaches "x = num", substitute back into original problem.
  */
+function verifyRootList(initialEquation, currentLine) {
+  const final = /^([a-z])\s*=\s*(.+)$/i.exec(currentLine);
+  if (!final) return null;
+  const [, variable, answers] = final;
+  const values = answers.split(/\s*(?:,|;|\bor\b)\s*/i).map(part => {
+    const assignment = /^([a-z])\s*=\s*(.+)$/i.exec(part);
+    if (assignment && assignment[1] !== variable) return null;
+    try { return evaluateReal(compileExpression(assignment?.[2] || part), {}); } catch { return null; }
+  });
+  if (values.some(value => value === null)) return null;
+  let result;
+  try { result = solveMath(initialEquation, 'equation', variable); } catch { return null; }
+  if (!result.roots?.length) return null;
+  const equation = parseEquation(initialEquation);
+  if ([...extractVariables(equation.left), ...extractVariables(equation.right)].some(name => name !== variable)) return null;
+  const matches = (a, b) => Math.abs(a - b) <= 1e-5 * Math.max(1, Math.abs(a), Math.abs(b));
+  if (values.some(value => !result.roots.some(root => matches(value, root)))) return { verdict: 'incorrect', reference: result.roots.join(', ') };
+  if (result.roots.some(root => !values.some(value => matches(value, root)))) {
+    return { verdict: 'unverified', reason: 'That is a valid root. List both roots to complete the quadratic.' };
+  }
+  return { verdict: 'correct' };
+}
+
 export function verifyEquationStep(prevEqStr, currentEqStr, initialProblemStr = null) {
   try {
+    const rootList = verifyRootList(initialProblemStr || prevEqStr, currentEqStr);
+    if (rootList) return rootList;
     const prev = parseEquation(prevEqStr);
     const curr = parseEquation(currentEqStr);
 
@@ -155,13 +184,13 @@ export function verifyEquationStep(prevEqStr, currentEqStr, initialProblemStr = 
       const varName = isSolutionForm[1];
       const solValueExpr = isSolutionForm[2];
       try {
-        const solVal = math.evaluate(solValueExpr);
-        if (typeof solVal === 'number' && !isNaN(solVal)) {
+        const solVal = evaluateReal(compileExpression(solValueExpr), {});
+        if (solVal !== null) {
           // Substitute into initial problem or prev equation
           const targetEq = parseEquation(initialProblemStr || prevEqStr);
           if (targetEq) {
-            const leftVal = math.compile(targetEq.left).evaluate({ [varName]: solVal });
-            const rightVal = math.compile(targetEq.right).evaluate({ [varName]: solVal });
+            const leftVal = compileExpression(targetEq.left).evaluate({ [varName]: solVal });
+            const rightVal = compileExpression(targetEq.right).evaluate({ [varName]: solVal });
             const tol = 1e-5 * Math.max(1, Math.abs(leftVal), Math.abs(rightVal));
             if (Math.abs(leftVal - rightVal) <= tol) {
               return { verdict: 'correct', details: `Solution ${varName} = ${solVal} satisfies equation.` };
@@ -179,8 +208,8 @@ export function verifyEquationStep(prevEqStr, currentEqStr, initialProblemStr = 
     const fStr = `(${prev.left}) - (${prev.right})`;
     const gStr = `(${curr.left}) - (${curr.right})`;
 
-    const fCompiled = math.compile(fStr);
-    const gCompiled = math.compile(gStr);
+    const fCompiled = compileExpression(fStr);
+    const gCompiled = compileExpression(gStr);
 
     const allVars = Array.from(new Set([...extractVariables(fStr), ...extractVariables(gStr)]));
     if (allVars.length === 0) {
@@ -261,7 +290,7 @@ export function verifyDifferentiationStep(originalExprStr, currentLineStr, varia
     }
 
     // Calculate true derivative
-    const trueDerivativeNode = math.derivative(originalExprStr, variable);
+    const trueDerivativeNode = math.derivative(parseExpression(originalExprStr), variable);
     const trueDerivativeStr = trueDerivativeNode.toString();
 
     // Compare numerically
@@ -315,7 +344,7 @@ export function verifyIntegrationStep(integrandExprStr, currentLineStr, variable
     cleanStudentExpr = cleanStudentExpr.replace(/\s*[+\-]\s*[cC]\s*$/, '').trim();
 
     // Differentiate student's proposed answer
-    const studentDerivNode = math.derivative(cleanStudentExpr, variable);
+    const studentDerivNode = math.derivative(parseExpression(cleanStudentExpr), variable);
     const studentDerivStr = studentDerivNode.toString();
 
     // Compare student derivative with original integrand
@@ -343,13 +372,15 @@ export function verifyStep({
   topic = SUPPORTED_TOPICS.SIMPLIFY,
   problem,
   previousLine,
-  currentLine
+  currentLine,
+  variable = 'x'
 }) {
   if (!currentLine || !currentLine.trim()) {
     return { verdict: 'unverified', reason: 'Empty line' };
   }
 
   const topicKey = (topic || '').toLowerCase();
+  currentLine = normalizeInput(currentLine);
 
   // Guard: Unsupported topic check
   if (!Object.values(SUPPORTED_TOPICS).includes(topicKey)) {
@@ -380,12 +411,30 @@ export function verifyStep({
 
   // Topic C: Differentiate
   if (topicKey === SUPPORTED_TOPICS.DIFFERENTIATE) {
-    return verifyDifferentiationStep(problem, currentLine, 'x');
+    try {
+      const parsed = parseProblem(problem || '', topicKey, variable);
+      const completed = /^(?:d\s*\/\s*d[a-z]|\(\(d\)\/\(d[a-z]\)\))\s*=\s*(.+)$/i.exec(currentLine);
+      return verifyDifferentiationStep(parsed.expression, completed?.[1] || currentLine, parsed.variable);
+    } catch (error) {
+      return { verdict: 'unverified', reason: error.message };
+    }
   }
 
   // Topic D: Integrate
   if (topicKey === SUPPORTED_TOPICS.INTEGRATE) {
-    return verifyIntegrationStep(problem, currentLine, 'x');
+    try {
+      const parsed = parseProblem(problem || '', topicKey, variable);
+      if (parsed.bounds) {
+        const { numericAnswer } = solveMath(problem, topicKey, variable);
+        const candidate = currentLine.split('=').at(-1).trim();
+        const value = evaluateReal(compileExpression(candidate), {});
+        if (value === null) return { verdict: 'unverified', reason: 'Enter the value of the definite integral.' };
+        return { verdict: Math.abs(value - numericAnswer) <= 1e-6 * Math.max(1, Math.abs(numericAnswer)) ? 'correct' : 'incorrect', reference: String(numericAnswer) };
+      }
+      return verifyIntegrationStep(parsed.expression, currentLine, parsed.variable);
+    } catch (error) {
+      return { verdict: 'unverified', reason: error.message };
+    }
   }
 
   return { verdict: 'unverified', message: 'ye topic abhi supported nahi' };

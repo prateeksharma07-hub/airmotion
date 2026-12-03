@@ -1,26 +1,18 @@
-import fs from 'fs';
-import path from 'path';
-import { fileURLToPath } from 'url';
 import { Router } from 'express';
 import { z } from 'zod';
-import { transcribeHandwrittenMath } from '../services/gemini.js';
+import { transcribeInk, visionModel } from '../services/groq.js';
+import { normalizeInput, solveMath } from '../services/solver.js';
 import { verifyStep } from '../verifier/verifier.js';
 import { getMistakeHint } from '../services/hints.js';
 import { generatePracticeProblem } from '../services/practice.js';
-import { saveAttempt, getDeviceStats } from '../services/db.js';
-import { GoogleGenerativeAI } from '@google/generative-ai';
-import * as math from 'mathjs';
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const ENV_FILE_PATH = path.resolve(__dirname, '../../.env');
+import { saveAttempt, getDeviceStats, isSupabaseConfigured } from '../services/db.js';
 
 export const apiRouter = Router();
 
 // Validation Schemas
 const ReadLineSchema = z.object({
-  image: z.string().min(10, 'Valid base64 image data is required'),
-  directLatex: z.string().optional() // Allow direct typed step fallback
+  image: z.string().max(2000000).optional(),
+  directLatex: z.string().trim().max(500).optional() // Allow direct typed step fallback
 });
 
 const VerifySchema = z.object({
@@ -33,7 +25,7 @@ const VerifySchema = z.object({
 const HintSchema = z.object({
   prevLine: z.string().optional(),
   studentLine: z.string().min(1),
-  reference: z.string().optional(),
+  reference: z.string().nullish(),
   topic: z.string().optional()
 });
 
@@ -46,8 +38,8 @@ const AttemptSchema = z.object({
     latex: z.string(),
     mathjs: z.string(),
     verdict: z.string(),
-    mistakeType: z.string().optional(),
-    hint: z.string().optional()
+    mistakeType: z.string().nullish(),
+    hint: z.string().nullish()
   }))
 });
 
@@ -59,23 +51,12 @@ apiRouter.post('/read-line', async (req, res) => {
   try {
     const { image, directLatex } = ReadLineSchema.parse(req.body);
 
-    if (directLatex && directLatex.trim()) {
-      let mathjsStr = directLatex.trim();
-      // Basic sanitize
-      mathjsStr = mathjsStr.replace(/[×✕·]/g, '*').replace(/[−–]/g, '-');
-      mathjsStr = mathjsStr.replace(/(\d+)\s*([a-zA-Z(])/g, '$1*$2');
-      return res.json({
-        success: true,
-        data: {
-          latex: directLatex.trim(),
-          mathjs: mathjsStr,
-          confidence: 1.0,
-          ambiguous: []
-        }
-      });
+    if (directLatex?.trim()) {
+      const mathjs = normalizeInput(directLatex);
+      return res.json({ success: true, data: { latex: directLatex.trim(), mathjs, confidence: 1, ambiguous: [], source: 'typed' } });
     }
-
-    const result = await transcribeHandwrittenMath(image);
+    if (!image) throw new Error('Draw or type some math first.');
+    const result = await transcribeInk(image);
     return res.json({
       success: true,
       data: result
@@ -204,144 +185,24 @@ apiRouter.get('/practice', (req, res) => {
  */
 apiRouter.post('/solve', (req, res) => {
   try {
-    const { problem, topic } = req.body;
-    if (!problem) {
-      return res.status(400).json({ success: false, error: 'Problem expression required' });
-    }
-
-    const steps = [];
-    const t = (topic || 'simplify').toLowerCase();
-
-    if (t === 'differentiate') {
-      const deriv = math.derivative(problem, 'x').toString();
-      steps.push({
-        latex: problem,
-        explanation: 'Diya gaya expression jise x ke respect mein differentiate karna hai.'
-      });
-      steps.push({
-        latex: deriv,
-        explanation: 'Power rule aur standard calculus rules lagakar derivative nikaala.'
-      });
-    } else if (t === 'equation' && problem.includes('=')) {
-      const parts = problem.split('=');
-      steps.push({
-        latex: problem,
-        explanation: 'Diya gaya equation.'
-      });
-      steps.push({
-        latex: `(${parts[0].trim()}) - (${parts[1].trim()}) = 0`,
-        explanation: 'Right hand side ke terms ko left hand side shift kiya.'
-      });
-      try {
-        const simplified = math.simplify(`(${parts[0].trim()}) - (${parts[1].trim()})`).toString();
-        steps.push({
-          latex: `${simplified} = 0`,
-          explanation: 'Like terms ko combine karke simplify kiya.'
-        });
-      } catch {
-        // ignore
-      }
-    } else {
-      steps.push({
-        latex: problem,
-        explanation: 'Diya gaya expression.'
-      });
-      try {
-        const simplified = math.simplify(problem).toString();
-        steps.push({
-          latex: simplified,
-          explanation: 'Algebraic terms ko simplify kiya.'
-        });
-      } catch {
-        // ignore
-      }
-    }
-
-    return res.json({
-      success: true,
-      data: { steps }
-    });
+    const { problem, topic, variable } = z.object({
+      problem: z.string().trim().min(1).max(500),
+      topic: z.enum(['auto', 'simplify', 'equation', 'differentiate', 'integrate']).default('auto'),
+      variable: z.string().regex(/^[a-z]$/).default('x')
+    }).parse(req.body);
+    return res.json({ success: true, data: solveMath(problem, topic, variable) });
   } catch (err) {
-    return res.status(500).json({ success: false, error: err.message });
+    return res.status(400).json({ success: false, error: err.message });
   }
 });
 
-/**
- * GET /api/config/status
- * Reports current system status, API key presence, and device info
- */
 apiRouter.get('/config/status', (req, res) => {
-  const key = process.env.GEMINI_API_KEY;
-  const hasValidKey = Boolean(key && key.trim() !== '' && key !== 'YOUR_GEMINI_API_KEY_HERE');
-
   res.json({
     success: true,
     data: {
-      hasGeminiKey: hasValidKey,
-      keyMasked: hasValidKey ? `${key.substring(0, 6)}...${key.substring(key.length - 4)}` : null,
-      visionModel: 'gemini-2.0-flash / gemini-1.5-flash',
-      storageMode: process.env.SUPABASE_URL ? 'supabase' : 'local_json'
+      hasGroqKey: Boolean(process.env.GROQ_API_KEY?.trim()),
+      visionModel: visionModel(),
+      storageMode: isSupabaseConfigured ? 'supabase' : 'local_json'
     }
   });
-});
-
-/**
- * POST /api/config/key
- * Saves Gemini API Key into environment and .env file directly from UI
- */
-apiRouter.post('/config/key', async (req, res) => {
-  try {
-    const { apiKey } = req.body;
-    if (!apiKey || typeof apiKey !== 'string' || apiKey.trim().length < 15) {
-      return res.status(400).json({
-        success: false,
-        error: 'Please enter a valid Gemini API key (starts with AIzaSy...)'
-      });
-    }
-
-    const trimmedKey = apiKey.trim();
-
-    // Verify key by making a test call
-    try {
-      const genAI = new GoogleGenerativeAI(trimmedKey);
-      const model = genAI.getGenerativeModel({ model: 'gemini-1.5-flash' });
-      await model.generateContent('ping');
-    } catch (testErr) {
-      return res.status(400).json({
-        success: false,
-        error: `API Key verification failed: ${testErr.message}`
-      });
-    }
-
-    // Update runtime env
-    process.env.GEMINI_API_KEY = trimmedKey;
-
-    // Update .env file
-    try {
-      let envContent = '';
-      if (fs.existsSync(ENV_FILE_PATH)) {
-        envContent = fs.readFileSync(ENV_FILE_PATH, 'utf-8');
-      }
-
-      if (envContent.includes('GEMINI_API_KEY=')) {
-        envContent = envContent.replace(/GEMINI_API_KEY=.*/g, `GEMINI_API_KEY=${trimmedKey}`);
-      } else {
-        envContent += `\nGEMINI_API_KEY=${trimmedKey}\n`;
-      }
-
-      fs.writeFileSync(ENV_FILE_PATH, envContent, 'utf-8');
-    } catch (fileErr) {
-      console.warn('Could not write to .env file, active in runtime only:', fileErr.message);
-    }
-
-    return res.json({
-      success: true,
-      message: 'Gemini API Key successfully verified and saved!'
-    });
-  } catch (err) {
-    return res.status(500).json({
-      success: false,
-      error: err.message
-    });
-  }
 });

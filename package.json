@@ -2,12 +2,13 @@
   "name": "airmath-monorepo",
   "version": "1.0.0",
   "private": true,
-  "description": "AirMath — Hawa mein likho, galti pakdo (Maths x AI Class Project)",
+  "description": "SignMirror webcam practice and the AirMath prototype",
   "scripts": {
     "dev": "concurrently -n \"BACKEND,FRONTEND\" -c \"magenta,green\" \"npm --prefix backend run dev\" \"npm --prefix frontend run dev\"",
+    "dev:sign": "npm --prefix frontend run dev",
     "install:all": "npm install && npm --prefix backend install && npm --prefix frontend install",
     "test": "npm --prefix backend test && npm --prefix frontend test",
-    "build": "npm --prefix backend build && npm --prefix frontend build"
+    "build": "npm --prefix frontend run build"
   },
   "devDependencies": {
     "concurrently": "^9.1.0"

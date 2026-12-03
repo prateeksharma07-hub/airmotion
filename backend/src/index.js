@@ -1,11 +1,10 @@
+import './env.js';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
-import dotenv from 'dotenv';
 import { apiRouter } from './routes/api.js';
 
-dotenv.config();
 
 const app = express();
 const PORT = process.env.PORT || 3001;
@@ -24,10 +23,7 @@ app.use(cors({
   origin: (origin, callback) => {
     // allow requests with no origin (like mobile apps, curl, server-to-server)
     if (!origin) return callback(null, true);
-    if (allowedOrigins.indexOf(origin) !== -1 || origin.includes('localhost') || origin.includes('vercel.app')) {
-      return callback(null, true);
-    }
-    return callback(null, true); // Dev flexible
+    return callback(null, allowedOrigins.includes(origin));
   },
   credentials: true
 }));

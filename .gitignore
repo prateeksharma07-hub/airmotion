@@ -4,6 +4,8 @@ node_modules/
 .pnp.js
 
 # Environment variables (Crucial security)
+.env.*
+!.env.example
 .env
 .env.local
 .env.development.local
@@ -12,6 +14,7 @@ node_modules/
 *.env
 
 # Local database
+backend/data/
 *.sqlite
 *.sqlite3
 *.db

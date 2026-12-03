@@ -1,4 +1,3 @@
-import { GoogleGenerativeAI } from '@google/generative-ai';
 
 export const MISTAKE_TYPES = [
   'sign error',
@@ -81,57 +80,6 @@ export function diagnoseMistakeRuleBased(prevLine = '', studentLine = '', refere
 /**
  * AI-assisted mistake categorization and Hinglish hint
  */
-export async function getMistakeHint({
-  prevLine,
-  studentLine,
-  reference,
-  topic,
-  apiKey = process.env.GEMINI_API_KEY
-}) {
-  // If no API key, use rich rule-based fallback
-  if (!apiKey || apiKey === 'YOUR_GEMINI_API_KEY_HERE') {
-    return diagnoseMistakeRuleBased(prevLine, studentLine, reference, topic);
-  }
-
-  try {
-    const genAI = new GoogleGenerativeAI(apiKey);
-    const model = genAI.getGenerativeModel({
-      model: 'gemini-1.5-flash',
-      generationConfig: {
-        temperature: 0,
-        responseMimeType: 'application/json'
-      }
-    });
-
-    const prompt = `You are a supportive, sharp Indian Maths Teacher checking a student's handwritten step.
-A step has been marked INCORRECT by the symbolic math engine.
-Previous line: "${prevLine || 'None'}"
-Student's incorrect line: "${studentLine}"
-Correct reference: "${reference || 'Standard algebraic reduction'}"
-Topic: "${topic || 'General math'}"
-
-Pick EXACTLY ONE label from this list:
-["sign error", "arithmetic slip", "chain rule bhoola", "+C bhoola", "distribution error", "power rule error", "copy galat", "other"]
-
-Provide a friendly, direct 1-line hint in conversational Hinglish (Hindi written in Roman script) guiding the student on why this step failed, without revealing the entire final answer immediately.
-
-Return JSON:
-{
-  "mistakeType": string,
-  "hint": string
-}`;
-
-    const res = await model.generateContent(prompt);
-    const text = res.response.text();
-    const parsed = JSON.parse(text);
-
-    // Validate mistakeType is from list
-    if (!MISTAKE_TYPES.includes(parsed.mistakeType)) {
-      parsed.mistakeType = 'other';
-    }
-    return parsed;
-  } catch (err) {
-    console.warn('Gemini hint generation failed, using rule-based diagnostic:', err.message);
-    return diagnoseMistakeRuleBased(prevLine, studentLine, reference, topic);
-  }
+export function getMistakeHint({ prevLine, studentLine, reference, topic }) {
+  return diagnoseMistakeRuleBased(prevLine ?? '', studentLine, reference ?? '', topic ?? '');
 }

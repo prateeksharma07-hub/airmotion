@@ -1,520 +1,393 @@
-import React, { useState, useRef, useCallback, useEffect } from 'react';
-import confetti from 'canvas-confetti';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import 'katex/dist/katex.min.css';
+import { ArrowDown, ArrowRight, ArrowUpRight, BookOpen, Camera, Check, ChevronDown, Command, Hand, Keyboard, MousePointer2, RotateCcw, ScanLine, Sparkles, Trash2, X, Zap } from 'lucide-react';
 import CameraView from './components/CameraView.jsx';
 import InkCanvas from './components/InkCanvas.jsx';
+import MathView from './components/MathView.jsx';
 import NotebookPanel from './components/NotebookPanel.jsx';
-import GestureLegend from './components/GestureLegend.jsx';
 import OnboardingModal from './components/OnboardingModal.jsx';
 import PracticeModal from './components/PracticeModal.jsx';
-import StatsModal from './components/StatsModal.jsx';
-import SolveModeModal from './components/SolveModeModal.jsx';
 import ReplayModal from './components/ReplayModal.jsx';
-import SettingsModal from './components/SettingsModal.jsx';
+import StatsModal from './components/StatsModal.jsx';
 import TrainerModal from './components/TrainerModal.jsx';
-import { readLineFromImage, verifyStepApi, getMistakeHintApi, saveAttemptApi } from './utils/api.js';
+import { WorkedAnswer } from './components/WorkedAnswer.jsx';
+import { getApiStatus, getMistakeHintApi, getSolveStepsApi, readLineFromImage, saveAttemptApi, verifyStepApi } from './utils/api.js';
 import { getDeviceId } from './utils/deviceId.js';
-import { Sparkles, Lightbulb, PlayCircle, Video, Key, MousePointer, AlertCircle, X, GraduationCap } from 'lucide-react';
+
+const demos = [
+  { id: 'quadratic', label: 'Quadratic', input: 'x^2 - 5x + 6 = 0', latex: 'x^2-5x+6=0', topic: 'equation' },
+  { id: 'integral', label: 'Integral', input: 'int_{0}^{2} (x^2 + 1) dx', latex: '\\int_0^2 (x^2+1)\\,dx', topic: 'integrate' },
+  { id: 'derivative', label: 'Derivative', input: 'd/dx (3x^3 - 2x)', latex: '\\frac{d}{dx}(3x^3-2x)', topic: 'differentiate' }
+];
+const emptyInk = { count: 0, digit: null, active: false };
+const evaluationTopic = (expression, selected) => {
+  if (/^(?:\\int|∫|int\b|int_)/i.test(expression)) return 'integrate';
+  if (/^\(?\(?d\)?\s*\/\s*\(?d[a-z]/i.test(expression)) return 'differentiate';
+  if (expression.includes('=')) return 'equation';
+  return selected === 'equation' ? 'simplify' : selected;
+};
+const makeLine = (latex, mathjs, properties = {}) => ({ id: crypto.randomUUID(), latex, mathjs, ...properties });
 
 export default function App() {
-  // Core Notebook State
+  const [mode, setMode] = useState('pointer');
+  const [view, setView] = useState('solve');
   const [topic, setTopic] = useState('equation');
-  const [problem, setProblem] = useState(null);
   const [lines, setLines] = useState([]);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [isMouseMode, setIsMouseMode] = useState(false);
-  const [cameraNotice, setCameraNotice] = useState(null);
-
-  // Gesture Tracking State
-  const [activeGestureState, setActiveGestureState] = useState(null);
-  const [brightnessInfo, setBrightnessInfo] = useState(null);
-  const [customSensitivity, setCustomSensitivity] = useState({ pinchStart: 0.22, pinchRelease: 0.28 });
-
-  // Modals
-  const [isOnboardingOpen, setIsOnboardingOpen] = useState(false);
-  const [isTrainerOpen, setIsTrainerOpen] = useState(false);
-  const [isPracticeOpen, setIsPracticeOpen] = useState(false);
-  const [isStatsOpen, setIsStatsOpen] = useState(false);
-  const [isSolveOpen, setIsSolveOpen] = useState(false);
-  const [isReplayOpen, setIsReplayOpen] = useState(false);
-  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
-  const [hasApiKey, setHasApiKey] = useState(false);
-
-  // Landmark Recording
-  const [isRecording, setIsRecording] = useState(false);
-  const [recordedData, setRecordedData] = useState([]);
-
-  const inkCanvasRef = useRef(null);
-
-  // Check backend API key status on load
-  const checkKeyStatus = useCallback(() => {
-    fetch('/api/config/status')
-      .then(res => res.json())
-      .then(d => {
-        if (d.success) setHasApiKey(d.data.hasGeminiKey);
-      })
-      .catch(() => {});
-  }, []);
+  const [answer, setAnswer] = useState(null);
+  const [pending, setPending] = useState(null);
+  const [entry, setEntry] = useState('');
+  const [scan, setScan] = useState(null);
+  const [notice, setNotice] = useState('');
+  const [vision, setVision] = useState(null);
+  const [ink, setInk] = useState(emptyInk);
+  const [gesture, setGesture] = useState(null);
+  const [brightness, setBrightness] = useState(null);
+  const [sensitivity, setSensitivity] = useState({ pinchStart: .22, pinchRelease: .28 });
+  const [modal, setModal] = useState(null);
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const [recording, setRecording] = useState(false);
+  const [recorded, setRecorded] = useState([]);
+  const [replay, setReplay] = useState(null);
+  const canvasRef = useRef(null);
+  const inputRef = useRef(null);
+  const working = useRef(false);
+  const frames = useRef([]);
+  const gestureUI = useRef({ time: 0, name: '' });
+  const problem = lines[0] || null;
+  const isPointer = mode === 'pointer';
+  const closeModal = () => setModal(null);
 
   useEffect(() => {
-    checkKeyStatus();
-  }, [checkKeyStatus]);
+    getApiStatus().then(setVision).catch(() => setVision({ hasGroqKey: false }));
+  }, []);
 
-  // Stroke interaction callbacks from CameraView
-  const handlePinchStart = useCallback((point) => {
-    if (!isMouseMode && inkCanvasRef.current) {
-      inkCanvasRef.current.addPointToCurrentStroke(point);
-    }
-  }, [isMouseMode]);
+  const cameraUnavailable = useCallback(message => {
+    setMode('pointer');
+    setGesture(null);
+    setNotice(message);
+  }, []);
 
-  const handlePinchMove = useCallback((point) => {
-    if (!isMouseMode && inkCanvasRef.current) {
-      inkCanvasRef.current.addPointToCurrentStroke(point);
-    }
-  }, [isMouseMode]);
-
-  const handlePinchEnd = useCallback(() => {
-    if (!isMouseMode && inkCanvasRef.current) {
-      inkCanvasRef.current.finishCurrentStroke();
-    }
-  }, [isMouseMode]);
-
-  const handlePalmErase = useCallback(() => {
-    if (inkCanvasRef.current) {
-      inkCanvasRef.current.clearStrokes();
+  const handleFrame = useCallback(frame => {
+    canvasRef.current?.setGestureFrame(frame);
+    const now = performance.now(), name = frame?.gesture || 'none';
+    if (now - gestureUI.current.time > 85 || name !== gestureUI.current.name) {
+      gestureUI.current = { time: now, name };
+      setGesture(frame);
     }
   }, []);
 
-  // Shared step processing & verification logic
-  const processStepVerification = async (latex, mathjs, ambiguous = [], confidence = 1.0) => {
-    // If this is the very first line and problem is not loaded, treat as initial problem
-    if (lines.length === 0 && !problem) {
-      setProblem(latex);
-      const newLine = {
-        id: `line_${Date.now()}`,
-        latex,
-        mathjs: mathjs || latex,
-        ambiguous: ambiguous || [],
-        confidence,
-        isProblem: true
-      };
-      setLines([newLine]);
+  function chooseMode(next) {
+    setReplay(null);
+    setGesture(null);
+    setNotice('');
+    setMode(next);
+  }
+
+  function reset() {
+    if (working.current) return;
+    setAnswer(null);
+    setLines([]);
+    setEntry('');
+    setScan(null);
+    setNotice('');
+    canvasRef.current?.clearStrokes();
+  }
+
+  function chooseTopic(next) {
+    if (working.current) return;
+    if (problem && topic !== next) {
+      setNotice('Start a new problem to switch the type of this notebook.');
+      return;
+    }
+    setTopic(next);
+  }
+
+  async function run(label, operation) {
+    if (working.current) return;
+    working.current = true;
+    setNotice('');
+    setPending(label);
+    try { return await operation(); }
+    catch (error) { setNotice(error.message || 'That action did not complete. Try again.'); }
+    finally { working.current = false; setPending(null); }
+  }
+
+  async function addExpression(transcription, { forceSolve = false, selected = topic } = {}) {
+    const { latex, mathjs } = transcription;
+    if (!mathjs?.trim()) throw new Error('Enter an expression first.');
+    if (forceSolve || view === 'solve' || !problem) {
+      const detectedTopic = evaluationTopic(mathjs, selected);
+      const solution = forceSolve || view === 'solve' ? await getSolveStepsApi(mathjs, detectedTopic) : null;
+      setTopic(solution?.topic || detectedTopic);
+      setLines([makeLine(latex, mathjs, { isProblem: true })]);
+      setAnswer(solution);
       return;
     }
 
-    // Verify step with Math Engine
-    const prevLine = lines.length > 0 ? lines[lines.length - 1].mathjs || lines[lines.length - 1].latex : problem;
-    const verifyRes = await verifyStepApi({
-      topic,
-      problem: problem || prevLine,
-      previousLine: prevLine,
-      currentLine: mathjs || latex
+    const previous = [...lines].reverse().find(line => line.verdict === 'correct') || problem;
+    const checked = await verifyStepApi({ topic, problem: problem.mathjs, previousLine: previous.mathjs, currentLine: mathjs });
+    const line = makeLine(latex, mathjs, { verdict: checked.verdict, unverifiedReason: checked.reason, hint: checked.hint, mistakeType: checked.mistakeType });
+    setLines(current => [...current, line]);
+
+    const persist = (savedLine) => saveAttemptApi({
+      deviceId: getDeviceId(), topic, problemLatex: problem.latex,
+      score: Number(savedLine.verdict === 'correct'), lines: [savedLine]
+    }).catch(() => setNotice(current => current || 'The step was checked. Its history could not be saved.'));
+    if (line.verdict !== 'incorrect' || line.hint) {
+      void persist(line);
+      return;
+    }
+    void getMistakeHintApi({ prevLine: previous.mathjs, studentLine: mathjs, reference: checked.reference, topic })
+      .then(hint => {
+        setLines(current => current.map(row => row.id === line.id ? { ...row, ...hint } : row));
+        return persist({ ...line, ...hint });
+      }).catch(() => persist(line));
+  }
+
+  function submitEntry(event) {
+    event?.preventDefault();
+    const value = entry.trim();
+    if (!value) return;
+    run(scan ? 'Confirming read' : view === 'solve' ? 'Working out the answer' : 'Checking the step', async () => {
+      const transcription = scan?.result.mathjs === value ? scan.result : await readLineFromImage(null, value);
+      await addExpression(transcription);
+      if (scan && scan.revision === canvasRef.current?.getRevision()) canvasRef.current.clearStrokes();
+      setEntry('');
+      setScan(null);
     });
+  }
 
-    let mistakeType = null;
-    let hint = null;
-
-    // If step failed, get Hinglish teacher hint & mistake label
-    if (verifyRes.verdict === 'incorrect') {
-      const hintRes = await getMistakeHintApi({
-        prevLine,
-        studentLine: mathjs || latex,
-        reference: verifyRes.reference || null,
-        topic
-      });
-      mistakeType = hintRes.mistakeType;
-      hint = hintRes.hint;
+  function scanInk(solveOnRead = false) {
+    if (working.current || replay) return;
+    canvasRef.current?.finishCurrentStroke();
+    const snapshot = canvasRef.current?.getSnapshotPng();
+    if (!snapshot) return;
+    if (!vision?.hasGroqKey) {
+      setNotice('Cloud scanning is off. Use the live digit suggestion or type the expression.');
+      return;
     }
-
-    const newLine = {
-      id: `line_${Date.now()}`,
-      latex,
-      mathjs: mathjs || latex,
-      verdict: verifyRes.verdict,
-      unverifiedReason: verifyRes.reason || null,
-      mistakeType,
-      hint,
-      ambiguous: ambiguous || [],
-      confidence,
-      isProblem: false
-    };
-
-    const updatedLines = [...lines, newLine];
-    setLines(updatedLines);
-
-    // Save attempt to DB
-    saveAttemptApi({
-      deviceId: getDeviceId(),
-      topic,
-      problemLatex: problem || lines[0]?.latex || latex,
-      score: updatedLines.filter(l => l.verdict === 'correct').length,
-      lines: updatedLines
-    }).catch(err => console.warn('Attempt save error:', err));
-
-    // Trigger Confetti if correct
-    if (verifyRes.verdict === 'correct') {
-      confetti({
-        particleCount: 50,
-        spread: 65,
-        origin: { y: 0.8 },
-        colors: ['#C6FF3D', '#00E676', '#FF3DCB']
-      });
-    }
-  };
-
-  // Main Submit Pipeline (Fist hold 800ms or manual Submit button)
-  const handleSubmitLine = useCallback(async () => {
-    if (isSubmitting || !inkCanvasRef.current) return;
-    const strokeCount = inkCanvasRef.current.getStrokesCount();
-    if (strokeCount === 0) return;
-
-    try {
-      setIsSubmitting(true);
-      const snapshotPng = inkCanvasRef.current.getSnapshotPng();
-      if (!snapshotPng) {
-        setIsSubmitting(false);
+    const revision = canvasRef.current.getRevision();
+    run('Reading handwriting', async () => {
+      if (solveOnRead) setView('solve');
+      const result = await readLineFromImage(snapshot);
+      if (solveOnRead) {
+        setPending('Working out the answer');
+        try {
+          await addExpression(result, { forceSolve: true, selected: 'simplify' });
+        } catch (error) {
+          setScan({ result, revision });
+          setEntry(result.mathjs);
+          inputRef.current?.focus();
+          throw error;
+        }
+        if (revision === canvasRef.current?.getRevision()) canvasRef.current.clearStrokes();
+        setEntry('');
+        setScan(null);
         return;
       }
+      setScan({ result, revision });
+      setEntry(result.mathjs);
+      inputRef.current?.focus();
+    });
+  }
 
-      // 1. Transcribe line with Vision AI
-      const transcription = await readLineFromImage(snapshotPng);
-      const { latex, mathjs, ambiguous, confidence } = transcription;
+  function acceptDigit() {
+    if (!ink.digit || ink.active || working.current) return;
+    setScan({ result: { latex: ink.digit, mathjs: ink.digit, source: 'local' }, revision: canvasRef.current.getRevision() });
+    setEntry(ink.digit);
+    inputRef.current?.focus();
+  }
 
-      // 2. Clear canvas for next step
-      inkCanvasRef.current.clearStrokes();
+  function loadDemo(demo) {
+    run('Working out the answer', async () => {
+      await addExpression({ latex: demo.latex, mathjs: demo.input }, { forceSolve: true, selected: demo.topic });
+      setView('solve');
+      setEntry('');
+      setScan(null);
+    });
+  }
 
-      // 3. Process verification
-      await processStepVerification(latex, mathjs, ambiguous, confidence);
-    } catch (err) {
-      console.error('Submission pipeline error:', err);
-    } finally {
-      setIsSubmitting(false);
-    }
-  }, [isSubmitting, lines, problem, topic]);
+  function loadPractice(next) {
+    setTopic(next.topic);
+    setView('work');
+    setLines([makeLine(next.latex, next.mathjs, { isProblem: true })]);
+    setAnswer(null);
+    setEntry('');
+    setScan(null);
+    setNotice(next.instructions || '');
+    canvasRef.current?.clearStrokes();
+    inputRef.current?.focus();
+  }
 
-  // Direct typed step submission (from Math Keypad or input)
-  const handleSubmitDirectLatex = async (directLatex) => {
-    if (!directLatex || !directLatex.trim()) return;
-    try {
-      setIsSubmitting(true);
-      const transcription = await readLineFromImage('placeholder', directLatex);
-      await processStepVerification(transcription.latex, transcription.mathjs, [], 1.0);
-    } catch (err) {
-      console.error('Direct submit error:', err);
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
+  function solveNotebook() {
+    if (!problem) return;
+    run('Working out the answer', async () => {
+      setAnswer(await getSolveStepsApi(problem.mathjs, topic));
+      setView('solve');
+    });
+  }
 
-  // Update line after manual type-to-fix or ambiguous chip swap
-  const handleUpdateLine = async (lineId, newLatex, newMathjs = null) => {
-    const targetIdx = lines.findIndex(l => l.id === lineId);
-    if (targetIdx === -1) return;
-
-    const line = lines[targetIdx];
-    const mathjsExpr = newMathjs || newLatex;
-
-    let updatedVerdict = line.verdict;
-    let updatedHint = line.hint;
-    let updatedMistake = line.mistakeType;
-
-    if (!line.isProblem) {
-      const prevLine = targetIdx > 0 ? lines[targetIdx - 1].mathjs || lines[targetIdx - 1].latex : problem;
-      try {
-        const v = await verifyStepApi({
-          topic,
-          problem: problem || prevLine,
-          previousLine: prevLine,
-          currentLine: mathjsExpr
-        });
-        updatedVerdict = v.verdict;
-        if (updatedVerdict === 'correct') {
-          updatedHint = null;
-          updatedMistake = null;
-        }
-      } catch (e) {
-        console.warn('Re-verify failed:', e);
+  function editLine(id, latex, canonical) {
+    run('Rechecking notebook', async () => {
+      const input = canonical ? { latex, mathjs: canonical } : await readLineFromImage(null, latex);
+      const edited = lines.map(line => line.id === id ? { ...line, ...input, ambiguous: [] } : line);
+      const [root, ...steps] = edited;
+      let previous = root.mathjs;
+      const updated = [root];
+      for (const step of steps) {
+        const result = await verifyStepApi({ topic, problem: root.mathjs, previousLine: previous, currentLine: step.mathjs });
+        updated.push({ ...step, verdict: result.verdict, unverifiedReason: result.reason, hint: result.hint, mistakeType: result.mistakeType });
+        if (result.verdict === 'correct') previous = step.mathjs;
       }
+      setLines(updated);
+      setAnswer(null);
+    });
+  }
+
+  function removeLine(id) {
+    if (working.current) return;
+    const index = lines.findIndex(line => line.id === id);
+    if (index > 0) {
+      setLines(current => current.slice(0, index));
+      inputRef.current?.focus();
     }
+  }
 
-    setLines(prev => prev.map((l, idx) => {
-      if (idx === targetIdx) {
-        return {
-          ...l,
-          latex: newLatex,
-          mathjs: mathjsExpr,
-          verdict: updatedVerdict,
-          hint: updatedHint,
-          mistakeType: updatedMistake
-        };
-      }
-      return l;
-    }));
-  };
+  function playReplay(items) {
+    const valid = items.slice(0, 6000).filter(frame => Number.isFinite(frame.timestamp) && frame.landmarks?.length === 21 &&
+      frame.landmarks.every(point => Number.isFinite(point.x) && Number.isFinite(point.y))).sort((a, b) => a.timestamp - b.timestamp);
+    closeModal();
+    if (!valid.length) { setNotice('This replay contains no usable hand frames.'); return; }
+    canvasRef.current?.clearStrokes();
+    setReplay(valid.filter(item => item.timestamp - valid[0].timestamp < 60000));
+    setMode('air');
+  }
 
-  const handleRetryLine = (lineId) => {
-    setLines(prev => prev.filter(l => l.id !== lineId));
-  };
-
-  const handleResetNotebook = () => {
-    setLines([]);
-    setProblem(null);
-    if (inkCanvasRef.current) inkCanvasRef.current.clearStrokes();
-  };
-
-  const handleLoadProblem = (prob) => {
-    setTopic(prob.topic);
-    setProblem(prob.latex);
-    setLines([{
-      id: `line_init_${Date.now()}`,
-      latex: prob.latex,
-      mathjs: prob.mathjs,
-      verdict: 'correct',
-      isProblem: true
-    }]);
-    if (inkCanvasRef.current) inkCanvasRef.current.clearStrokes();
-  };
-
-  // When camera cannot be accessed, auto-switch to mouse mode
-  const handleCameraUnavailable = useCallback((reason) => {
-    setIsMouseMode(true);
-    setCameraNotice(
-      reason || 'Camera access nahi mil paya. Mouse/Touch mode automatically ON kar diya gaya hai — aap abhi bhi likh sakte hain!'
-    );
-  }, []);
-
-  const handleRecordLandmark = (item) => {
-    setRecordedData(prev => [...prev, item]);
-  };
-
-  const handlePlayReplay = (replayFrames) => {
-    setIsReplayOpen(false);
-  };
+  function openTool(name) {
+    setToolsOpen(false);
+    setModal(name);
+  }
 
   return (
-    <div className="flex flex-col h-screen w-screen bg-[#0B0B10] text-gray-100 overflow-hidden font-sans">
-      {/* Top Navigation Bar */}
-      <header className="h-14 border-b border-[#282836] bg-[#0E0E14] px-4 flex items-center justify-between shrink-0">
-        <div className="flex items-center gap-3">
-          <div className="flex items-center gap-2">
-            <span className="text-xl">✍️</span>
-            <h1 className="font-bold text-base tracking-tight">
-              <span className="text-[#C6FF3D]">Air</span>
-              <span className="text-white">Math</span>
-            </h1>
+    <div className="studio" onKeyDown={event => { if (event.key === 'Escape') setToolsOpen(false); }}>
+      <header className="studio-header">
+        <a className="studio-brand" href="./" aria-label="AirMath Studio home">
+          <span className="studio-mark"><Command size={21} strokeWidth={2.5} /></span>
+          <span>AirMath<span className="studio-brand-sub">Studio</span></span>
+        </a>
+        <div className="studio-header-actions">
+          <span className={'studio-provider' + (vision?.hasGroqKey ? ' is-online' : '')}><i />{vision?.hasGroqKey ? 'Groq ready' : 'Local mode'}</span>
+          <div className="studio-menu">
+            <button type="button" className="studio-quiet" onClick={() => setToolsOpen(!toolsOpen)} aria-expanded={toolsOpen}>Tools <ChevronDown size={15} /></button>
+            {toolsOpen && <div className="studio-dropdown">
+              <button type="button" onClick={() => openTool('practice')}>Practice sets</button>
+              <button type="button" onClick={() => openTool('trainer')}>Gesture trainer</button>
+              <button type="button" onClick={() => openTool('onboarding')}>Camera calibration</button>
+              <button type="button" onClick={() => openTool('replay')}>Record & replay</button>
+              <button type="button" onClick={() => openTool('stats')}>Learning stats</button>
+            </div>}
           </div>
-          <span className="hidden sm:inline-block text-xs text-gray-500 font-mono">
-            Hawa mein likho, galti pakdo
-          </span>
-        </div>
-
-        {/* Top Action Buttons */}
-        <div className="flex items-center gap-2">
-          {/* Air-Writing Trainer Button */}
-          <button
-            onClick={() => setIsTrainerOpen(true)}
-            className="px-2.5 py-1.5 rounded-lg bg-[#C6FF3D]/10 border border-[#C6FF3D]/40 hover:bg-[#C6FF3D]/20 text-[#C6FF3D] text-xs font-semibold flex items-center gap-1.5 transition-colors glow-lime"
-            title="Air-Writing Master Trainer: Pen Lift & Sensitivity"
-          >
-            <GraduationCap size={14} />
-            <span className="hidden sm:inline">Trainer & Accuracy</span>
-            <span className="sm:hidden">Trainer</span>
-          </button>
-
-          {/* Mouse Mode Pill Switcher */}
-          <button
-            onClick={() => setIsMouseMode(!isMouseMode)}
-            className={`px-2.5 py-1.5 rounded-lg border text-xs font-medium flex items-center gap-1.5 transition-colors ${
-              isMouseMode
-                ? 'bg-[#C6FF3D] border-[#C6FF3D] text-black font-semibold'
-                : 'bg-[#1B1B24] border-[#282836] text-gray-300 hover:border-[#C6FF3D]/50'
-            }`}
-            title="Toggle between Camera tracking and Mouse writing"
-          >
-            <MousePointer size={13} />
-            <span>{isMouseMode ? 'Mouse Mode' : 'Camera Mode'}</span>
-          </button>
-
-          <button
-            onClick={() => setIsOnboardingOpen(true)}
-            className="hidden md:flex px-2.5 py-1.5 rounded-lg bg-[#1B1B24] border border-[#282836] hover:border-[#C6FF3D]/50 text-gray-300 hover:text-[#C6FF3D] text-xs font-medium items-center gap-1.5 transition-colors"
-          >
-            <Video size={13} />
-            <span>Calibration</span>
-          </button>
-
-          <button
-            onClick={() => setIsPracticeOpen(true)}
-            className="px-2.5 py-1.5 rounded-lg bg-[#1B1B24] border border-[#282836] hover:border-[#C6FF3D]/50 text-gray-300 hover:text-[#C6FF3D] text-xs font-medium flex items-center gap-1.5 transition-colors"
-          >
-            <Sparkles size={13} />
-            <span className="hidden sm:inline">Practice Sets</span>
-            <span className="sm:hidden">Practice</span>
-          </button>
-
-          <button
-            onClick={() => setIsSolveOpen(true)}
-            className="hidden lg:flex px-2.5 py-1.5 rounded-lg bg-[#1B1B24] border border-[#282836] hover:border-[#FF3DCB]/50 text-gray-300 hover:text-[#FF3DCB] text-xs font-medium items-center gap-1.5 transition-colors"
-          >
-            <Lightbulb size={13} />
-            <span>Solve</span>
-          </button>
-
-          {/* Settings / API Key Button */}
-          <button
-            onClick={() => setIsSettingsOpen(true)}
-            className={`px-2.5 py-1.5 rounded-lg border text-xs font-medium flex items-center gap-1.5 transition-colors ${
-              hasApiKey
-                ? 'bg-[#1B1B24] border-[#00E676]/40 text-gray-200 hover:border-[#00E676]'
-                : 'bg-amber-500/15 border-amber-500/50 text-amber-300 hover:bg-amber-500/25'
-            }`}
-            title="Configure Gemini API Key"
-          >
-            <Key size={13} />
-            <span className="hidden sm:inline">{hasApiKey ? 'AI Active' : 'Setup AI Key'}</span>
-            <span className={`w-1.5 h-1.5 rounded-full ${hasApiKey ? 'bg-[#00E676]' : 'bg-amber-400 animate-pulse'}`} />
-          </button>
-
-          <button
-            onClick={() => setIsReplayOpen(true)}
-            className="p-1.5 rounded-lg bg-[#1B1B24] border border-[#282836] hover:border-gray-500 text-gray-300 transition-colors"
-            title="Record & Replay Gestures"
-          >
-            <PlayCircle size={15} />
-          </button>
+          <button type="button" className="studio-action studio-new" aria-label="New problem" disabled={Boolean(pending)} onClick={reset}>New problem <ArrowUpRight size={15} /></button>
         </div>
       </header>
 
-      {/* Camera Alert / Auto-fallback Notification Toast */}
-      {cameraNotice && (
-        <div className="bg-[#181822] border-b border-[#282836] px-4 py-2 flex items-center justify-between gap-3 text-xs text-amber-300 bg-amber-500/10">
-          <div className="flex items-center gap-2">
-            <AlertCircle size={15} className="shrink-0" />
-            <span>{cameraNotice}</span>
+      <main className="studio-main">
+        <div className="studio-intro">
+          <div><h1>Math in motion<span>.</span></h1><p>Write it in the air. See how it works.</p></div>
+          <div className="studio-examples" aria-label="Try an example">
+            <span><Zap size={14} /> Try an example</span>
+            {demos.map(demo => <button key={demo.id} type="button" disabled={Boolean(pending)} onClick={() => loadDemo(demo)}>{demo.label}<ArrowUpRight size={13} /></button>)}
           </div>
-          <button
-            onClick={() => setCameraNotice(null)}
-            className="text-gray-400 hover:text-white p-1"
-          >
-            <X size={14} />
-          </button>
-        </div>
-      )}
-
-      {/* Main Workspace: Left Camera & Canvas + Right Notebook Panel */}
-      <div className="flex-1 flex flex-col md:flex-row overflow-hidden relative">
-        {/* Left Side: Camera & Ink Canvas */}
-        <div className="relative flex-1 h-[50vh] md:h-full bg-black overflow-hidden flex flex-col">
-          <div className="relative flex-1 w-full h-full">
-            {/* Live Mirrored Camera View with MediaPipe Hand Tracking */}
-            <CameraView
-              onGestureFrame={setActiveGestureState}
-              onPinchStart={handlePinchStart}
-              onPinchMove={handlePinchMove}
-              onPinchEnd={handlePinchEnd}
-              onPalmErase={handlePalmErase}
-              onFistSubmit={handleSubmitLine}
-              onBrightnessChecked={setBrightnessInfo}
-              onCameraUnavailable={handleCameraUnavailable}
-              customSensitivity={customSensitivity}
-              isRecording={isRecording}
-              onRecordLandmark={handleRecordLandmark}
-            />
-
-            {/* Glowing Neon Ink Canvas Overlay */}
-            <InkCanvas
-              ref={inkCanvasRef}
-              activeGestureState={activeGestureState}
-              isMouseMode={isMouseMode}
-              onSubmitLine={handleSubmitLine}
-              onSubmitDirectLatex={handleSubmitDirectLatex}
-              onClearLine={handlePalmErase}
-            />
-          </div>
-
-          {/* Bottom Live Gesture Legend & Action Controls */}
-          <GestureLegend
-            activeGesture={activeGestureState?.gesture || 'none'}
-            holdProgress={activeGestureState?.holdProgress || 0}
-            activeHoldGesture={activeGestureState?.activeHoldGesture || null}
-            isMouseMode={isMouseMode}
-            onToggleMouseMode={() => setIsMouseMode(!isMouseMode)}
-            onClear={handlePalmErase}
-            onUndo={() => inkCanvasRef.current?.undoStroke()}
-            onSubmit={handleSubmitLine}
-            hasStrokes={inkCanvasRef.current?.getStrokesCount() > 0}
-            isSubmitting={isSubmitting}
-          />
         </div>
 
-        {/* Right Side: Notebook Panel (Teacher Mode & Red Pen verification) */}
-        <div className="w-full md:w-[420px] lg:w-[480px] h-[50vh] md:h-full flex-shrink-0">
-          <NotebookPanel
-            topic={topic}
-            onSelectTopic={setTopic}
-            problem={problem}
-            lines={lines}
-            onUpdateLine={handleUpdateLine}
-            onRetryLine={handleRetryLine}
-            onResetNotebook={handleResetNotebook}
-            onOpenPracticeModal={() => setIsPracticeOpen(true)}
-            onOpenStatsModal={() => setIsStatsOpen(true)}
-            isAnalyzing={isSubmitting}
-          />
+        <div className="studio-layout">
+          <section className="studio-stage" aria-label="Writing surface">
+            <div className="studio-card-heading">
+              <div><span className="studio-indicator"><ScanLine size={17} /></span><h2>Writing surface</h2></div>
+              <div className="studio-toggle" role="group" aria-label="Input mode">
+                <button type="button" aria-pressed={!isPointer} onClick={() => chooseMode('air')}><Camera size={15} /> Air</button>
+                <button type="button" aria-pressed={isPointer} onClick={() => chooseMode('pointer')}><MousePointer2 size={15} /> Draw</button>
+              </div>
+            </div>
+
+            <div className="studio-board">
+              <CameraView enabled={!isPointer} replayFrames={replay} onReplayEnd={() => { setReplay(null); setMode('pointer'); }}
+                onGestureFrame={handleFrame}
+                onPinchStart={point => { if (!isPointer) canvasRef.current?.addPointToCurrentStroke(point); }}
+                onPinchMove={point => { if (!isPointer) canvasRef.current?.addPointToCurrentStroke(point); }}
+                onPinchEnd={trim => canvasRef.current?.finishCurrentStroke(trim)}
+                onSpatialErase={({ x, y, radius }) => { if (!isPointer) canvasRef.current?.eraseAt(x, y, radius); }}
+                onFistSubmit={() => { if (!modal) scanInk(true); }} onBrightnessChecked={setBrightness} onCameraUnavailable={cameraUnavailable}
+                customSensitivity={sensitivity} isRecording={recording}
+                onRecordLandmark={frame => { if (frames.current.length < 6000) frames.current.push(frame); }} />
+              {isPointer && !ink.count && <div className="studio-board-empty" aria-hidden="true">
+                <div className="studio-reticle"><span>+</span></div>
+                <strong>Draw a digit to try live recognition</strong>
+                <span>Try a tall “1” in one stroke</span>
+              </div>}
+              <InkCanvas ref={canvasRef} isMouseMode={isPointer} onInkState={setInk} locked={Boolean(pending)} />
+              <div className="studio-board-label"><span />{isPointer ? 'Pointer input' : replay ? 'Recorded landmarks' : gesture?.isPenDown ? 'Pen down' : gesture?.drawPoint ? 'Hand tracked' : 'Show your hand'}</div>
+            </div>
+
+            <div className="studio-ink-bar">
+              <div className="studio-recognition" aria-live="polite">
+                <span className="studio-recognition-icon"><Sparkles size={16} /></span>
+                <span><strong>Live recognition</strong><small>{ink.digit ? 'On-device suggestion' : 'Single-stroke digits'}</small></span>
+                {ink.digit && <button type="button" disabled={ink.active || Boolean(pending)} onClick={acceptDigit} className="studio-digit" title="Use the suggested digit">{ink.digit}<ArrowDown size={13} /></button>}
+              </div>
+              <div className="studio-ink-actions">
+                <button type="button" className="studio-icon" onClick={() => canvasRef.current?.undoStroke()} disabled={!ink.count || Boolean(pending)} aria-label="Undo last stroke" title="Undo last stroke"><RotateCcw size={17} /></button>
+                <button type="button" className="studio-icon" onClick={() => canvasRef.current?.clearStrokes()} disabled={!ink.count || Boolean(pending)} aria-label="Clear ink" title="Clear ink"><Trash2 size={17} /></button>
+                <button type="button" className="studio-action" onClick={() => scanInk()} disabled={!ink.count || Boolean(pending) || Boolean(replay)}><ScanLine size={16} /><span>Scan ink</span></button>
+              </div>
+            </div>
+            {!isPointer && <div className="studio-gesture-guide"><Hand size={15} /> Pinch to write <b>·</b> Palm to erase <b>·</b> Close fist to solve</div>}
+
+            <form onSubmit={submitEntry} className="studio-entry">
+              {scan && <div className="studio-scan-result">
+                <div><Check size={15} /><strong>{scan.result.source === 'groq' ? 'Confirm the transcription' : 'Confirm the digit'}</strong>
+                  {scan.result.source === 'groq' && (scan.result.confidence < .8 || scan.result.ambiguous.length > 0) && <span>Check the reading before submitting</span>}
+                  <MathView latex={scan.result.latex} />
+                </div>
+                <button type="button" aria-label="Dismiss transcription" onClick={() => { setScan(null); setEntry(''); }}><X size={16} /></button>
+              </div>}
+              <div className="studio-entry-line">
+                <Keyboard size={18} />
+                <input ref={inputRef} value={entry} onChange={event => setEntry(event.target.value)} maxLength={500} spellCheck={false}
+                  aria-label={view === 'solve' ? 'Math expression' : 'Notebook step'}
+                  placeholder={view === 'solve' ? 'Type an equation or integral…' : problem ? 'Type your next step…' : 'Type the original problem…'} />
+                <button className="studio-solid" type="submit" disabled={!entry.trim() || Boolean(pending)}>{view === 'solve' ? 'Solve' : problem ? 'Check step' : 'Set problem'}<ArrowRight size={16} /></button>
+              </div>
+            </form>
+            {notice && <div className="studio-notice" role="status"><span>{notice}</span><button type="button" aria-label="Dismiss message" onClick={() => setNotice('')}><X size={15} /></button></div>}
+          </section>
+
+          <section className="studio-results" aria-label="Math results">
+            <div className="studio-card-heading">
+              <div><span className="studio-indicator"><BookOpen size={17} /></span><h2>Math desk</h2></div>
+              <div className="studio-toggle" role="group" aria-label="Result view">
+                <button type="button" aria-pressed={view === 'solve'} onClick={() => setView('solve')}>Solution</button>
+                <button type="button" aria-pressed={view === 'work'} onClick={() => setView('work')}>Teacher</button>
+              </div>
+            </div>
+            {view === 'solve'
+              ? <WorkedAnswer answer={answer} problem={problem} pending={pending} onSolve={solveNotebook} onExample={() => loadDemo(demos[0])} />
+              : <NotebookPanel topic={topic} onSelectTopic={chooseTopic} problem={problem?.latex} lines={lines}
+                  onUpdateLine={editLine} onRetryLine={removeLine} onResetNotebook={reset}
+                  onOpenPracticeModal={() => setModal('practice')} onOpenStatsModal={() => setModal('stats')} isAnalyzing={Boolean(pending)} />}
+          </section>
         </div>
-      </div>
+      </main>
 
-      {/* Interactive Modals */}
-      <TrainerModal
-        isOpen={isTrainerOpen}
-        onClose={() => setIsTrainerOpen(false)}
-        activeGestureState={activeGestureState}
-        currentSensitivity={customSensitivity}
-        onUpdateSensitivity={setCustomSensitivity}
-      />
-
-      <SettingsModal
-        isOpen={isSettingsOpen}
-        onClose={() => setIsSettingsOpen(false)}
-        onKeyUpdated={checkKeyStatus}
-      />
-
-      <OnboardingModal
-        isOpen={isOnboardingOpen}
-        onClose={() => setIsOnboardingOpen(false)}
-        activeGestureState={activeGestureState}
-        brightnessInfo={brightnessInfo}
-      />
-
-      <PracticeModal
-        isOpen={isPracticeOpen}
-        onClose={() => setIsPracticeOpen(false)}
-        onLoadProblem={handleLoadProblem}
-      />
-
-      <StatsModal
-        isOpen={isStatsOpen}
-        onClose={() => setIsStatsOpen(false)}
-      />
-
-      <SolveModeModal
-        isOpen={isSolveOpen}
-        onClose={() => setIsSolveOpen(false)}
-        currentProblem={problem || '2*x + 5 = 15'}
-        topic={topic}
-      />
-
-      <ReplayModal
-        isOpen={isReplayOpen}
-        onClose={() => setIsReplayOpen(false)}
-        isRecording={isRecording}
-        onStartRecord={() => {
-          setRecordedData([]);
-          setIsRecording(true);
-        }}
-        onStopRecord={() => setIsRecording(false)}
-        recordedData={recordedData}
-        onPlayReplay={handlePlayReplay}
-      />
+      <TrainerModal isOpen={modal === 'trainer'} onClose={closeModal} activeGestureState={gesture} currentSensitivity={sensitivity} onUpdateSensitivity={setSensitivity} />
+      <OnboardingModal isOpen={modal === 'onboarding'} onClose={closeModal} activeGestureState={gesture} brightnessInfo={brightness} />
+      <PracticeModal isOpen={modal === 'practice'} onClose={closeModal} onLoadProblem={loadPractice} />
+      <StatsModal isOpen={modal === 'stats'} onClose={closeModal} />
+      <ReplayModal isOpen={modal === 'replay'} onClose={closeModal} isRecording={recording}
+        onStartRecord={() => { frames.current = []; setRecorded([]); setRecording(true); chooseMode('air'); closeModal(); }}
+        onStopRecord={() => { setRecording(false); setRecorded(frames.current.slice()); }}
+        recordedData={recorded} onPlayReplay={playReplay} />
+      {recording && <button type="button" className="studio-recording" onClick={() => { setRecording(false); setRecorded(frames.current.slice()); setModal('replay'); }}><i /> Stop recording</button>}
     </div>
   );
 }

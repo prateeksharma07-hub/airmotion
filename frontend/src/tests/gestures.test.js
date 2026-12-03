@@ -107,19 +107,48 @@ test('OneEuroPointFilter: filters noise while retaining fast tracking', () => {
   assert.ok(Math.abs(p2.x - 100) < 1);
 });
 
-test('GestureStateMachine: triggers Fist submit after hold duration', () => {
-  let submitted = false;
+test('GestureStateMachine: submits once as soon as a closed fist is stable', () => {
+  let submissions = 0;
   const sm = new GestureStateMachine({
-    onFistSubmit: () => { submitted = true; }
+    onFistSubmit: () => { submissions++; }
   });
 
   const fist = createMockLandmarks({ extendedFingers: [false, false, false, false] });
+  const open = createMockLandmarks();
 
   sm.processFrame(fist, 1000);
-  assert.equal(submitted, false);
+  sm.processFrame(fist, 1079);
+  assert.equal(submissions, 0);
 
-  sm.processFrame(fist, 1800);
-  assert.equal(submitted, true);
+  sm.processFrame(fist, 1080);
+  sm.processFrame(fist, 1400);
+  assert.equal(submissions, 1);
+
+  sm.processFrame(open, 1500);
+  sm.processFrame(fist, 1516);
+  sm.processFrame(fist, 1596);
+  assert.equal(submissions, 2);
+});
+
+test('GestureStateMachine: an inking pinch ends before a tucked fist submits', () => {
+  const actions = [];
+  const sm = new GestureStateMachine({
+    onPinchStart: () => actions.push('start'),
+    onPinchEnd: () => actions.push('end'),
+    onFistSubmit: () => actions.push('submit')
+  });
+  const pinch = createMockLandmarks({ pinchDist: 12, extendedFingers: [false, false, false, false] });
+  const fist = [...pinch];
+  fist[LANDMARK.THUMB_TIP] = { x: 103, y: 235 };
+  fist[LANDMARK.INDEX_TIP] = { x: 108, y: 238 };
+
+  sm.processFrame(pinch, 1000);
+  sm.processFrame(pinch, 1100);
+  assert.deepEqual(actions, ['start']);
+
+  sm.processFrame(fist, 1116);
+  sm.processFrame(fist, 1196);
+  assert.deepEqual(actions, ['start', 'end', 'submit']);
 });
 
 test('GestureStateMachine: triggers spatial palm erase at hand position', () => {
