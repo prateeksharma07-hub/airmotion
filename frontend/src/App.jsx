@@ -294,6 +294,7 @@ export default function App() {
       <main className="studio-main">
         <div className="studio-intro">
           <div><h1>Math in motion<span>.</span></h1><p>Write it in the air. See how it works.</p></div>
+          <a className="studio-quiet" href="./riftwright.html">Play Riftwright</a>
           <div className="studio-examples" aria-label="Try an example">
             <span><Zap size={14} /> Try an example</span>
             {demos.map(demo => <button key={demo.id} type="button" disabled={Boolean(pending)} onClick={() => loadDemo(demo)}>{demo.label}<ArrowUpRight size={13} /></button>)}

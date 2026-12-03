@@ -18,6 +18,12 @@ SignMirror uses hand landmarks, scale normalization, and time alignment to compa
 
 Research behind the direction includes ASU's work on targeted feedback for sign practice and a study that used Dynamic Time Warping to compare signing performances. For vocabulary, consult the dictionary produced by the Indian Sign Language Research and Training Centre. [Learn2Sign](https://impact.lab.asu.edu/projects/sign-language-recognition/learn2sign) · [Similarity analysis study](https://www.mdpi.com/2227-7080/13/12/540) · [ISLRTC dictionary](https://divyangjan.depwd.gov.in/islrtc/)
 
+## Riftwright game
+
+Choose **Play Riftwright** from SignMirror or AirMath Studio, or open [The Rotating Reactor](http://localhost:5173/riftwright.html) with the frontend running. Redirect pulses past the bulkhead and moving debris to power the shield relay, then time a shot through the rotating coolant port.
+
+Enable the webcam on localhost or HTTPS. Pinch with your left hand to move the gravity well, pinch and turn your right wrist to aim the reflector, and hold both palms open to launch. With a mouse or touchscreen, drag either tool and use the tilt and launch buttons. Q, E, and Space are keyboard shortcuts. The game needs no backend or API key.
+
 ## AirMath Studio prototype
 
 AirMath is an air-writing math workbench. Write with one hand in front of a webcam, draw with a mouse or touch screen, or enter math directly. The workbench offers both worked solutions and line-by-line Teacher Mode.
