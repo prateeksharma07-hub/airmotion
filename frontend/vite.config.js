@@ -7,8 +7,9 @@ export default defineConfig({
   build: {
     rollupOptions: {
       input: {
-        app: fileURLToPath(new URL('./index.html', import.meta.url)),
-        riftwright: fileURLToPath(new URL('./riftwright.html', import.meta.url))
+        game: fileURLToPath(new URL('./index.html', import.meta.url)),
+        studios: fileURLToPath(new URL('./studios.html', import.meta.url)),
+        legacyGame: fileURLToPath(new URL('./riftwright.html', import.meta.url))
       }
     }
   },

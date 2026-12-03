@@ -1,10 +1,25 @@
-# SignMirror
+# Riftwright
+
+Riftwright is AirMotion's webcam puzzle game. Redirect energy around a bulkhead and moving debris to power the shield relay. Then time a second shot through the rotating coolant port. Try to finish in two pulses.
+
+```sh
+npm --prefix frontend ci
+npm run dev
+```
+
+Open [Riftwright](http://localhost:5173). The game runs in the frontend without a backend or API key.
+
+- **Webcam:** Pinch with your left hand to move the gravity well, pinch and turn your right wrist to aim the reflector, and hold both palms open to launch. Webcam mode uses localhost or HTTPS.
+- **Mouse or touch:** Drag either tool and use the tilt and launch buttons. Q, E, and Space are keyboard shortcuts.
+- **Trajectory preview:** Green marks a predicted hit through the current obstacles and timing window.
+
+## SignMirror
 
 SignMirror helps ISL instructors, campus clubs, and learners practice a demonstrated hand movement. An instructor records a reference and can share its landmark file. A learner repeats the movement with a webcam and gets synchronized replay plus feedback on hand shape, wrist path, and palm angle.
 
 ## Try SignMirror
 
-Run the frontend and open [SignMirror locally](http://localhost:5173). The sample comparison needs no webcam permission. Live capture uses a browser webcam on localhost or HTTPS and downloads the MediaPipe model when first enabled.
+Run the frontend and open [SignMirror locally](http://localhost:5173/studios.html). The sample comparison needs no webcam permission. Live capture uses a browser webcam on localhost or HTTPS and downloads the MediaPipe model when first enabled.
 
 ```sh
 npm run dev:sign
@@ -18,12 +33,6 @@ SignMirror uses hand landmarks, scale normalization, and time alignment to compa
 
 Research behind the direction includes ASU's work on targeted feedback for sign practice and a study that used Dynamic Time Warping to compare signing performances. For vocabulary, consult the dictionary produced by the Indian Sign Language Research and Training Centre. [Learn2Sign](https://impact.lab.asu.edu/projects/sign-language-recognition/learn2sign) · [Similarity analysis study](https://www.mdpi.com/2227-7080/13/12/540) · [ISLRTC dictionary](https://divyangjan.depwd.gov.in/islrtc/)
 
-## Riftwright game
-
-Choose **Play Riftwright** from SignMirror or AirMath Studio, or open [The Rotating Reactor](http://localhost:5173/riftwright.html) with the frontend running. Redirect pulses past the bulkhead and moving debris to power the shield relay, then time a shot through the rotating coolant port.
-
-Enable the webcam on localhost or HTTPS. Pinch with your left hand to move the gravity well, pinch and turn your right wrist to aim the reflector, and hold both palms open to launch. With a mouse or touchscreen, drag either tool and use the tilt and launch buttons. Q, E, and Space are keyboard shortcuts. The game needs no backend or API key.
-
 ## AirMath Studio prototype
 
 AirMath is an air-writing math workbench. Write with one hand in front of a webcam, draw with a mouse or touch screen, or enter math directly. The workbench offers both worked solutions and line-by-line Teacher Mode.
@@ -34,10 +43,10 @@ Requirements are Node.js 18+ and npm. Webcam mode uses localhost or HTTPS and ne
 
 ```sh
 npm run install:all
-npm run dev
+npm run dev:math
 ```
 
-Open [AirMath Studio](http://localhost:5173/?studio=math). The Express backend runs at `http://localhost:3001`. Start with **Draw** or select **Air** to enable the camera. Pinch to write, use your open palm to erase near your hand, and close your fist to solve the ink in the right-hand **Solution** panel. Live single-stroke digit suggestions run in the browser.
+Open [AirMath Studio](http://localhost:5173/studios.html?studio=math). The Express backend runs at `http://localhost:3001`. Start with **Draw** or select **Air** to enable the camera. Pinch to write, use your open palm to erase near your hand, and close your fist to solve the ink in the right-hand **Solution** panel. Live single-stroke digit suggestions run in the browser.
 
 ## Configure Groq
 

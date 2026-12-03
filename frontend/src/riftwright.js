@@ -5,7 +5,7 @@ const W = 960, H = 460, dt = 1/120, TAU = 2*Math.PI;
 const source = {x:65,y:230}, relay = {x:839,y:108,r:26}, core = {x:839,y:344,r:41};
 const bulkhead = {x:650,y:172,w:47,h:107};
 const mirror = {x:440,y:230,a:0}, well = {x:390,y:365};
-let pulse, time, stage, paused, message, accumulator, preview, previewAt = 0;
+let pulse, time, stage, shots, paused, message, accumulator, preview, previewAt = 0;
 let drag = null, tracker, stream, cameraMode = false, cameraBusy = false;
 let lastVideoTime = -1, lastHandsAt = -Infinity, openSince = null, openArmed = true;
 const hands = Object.fromEntries(['Left','Right'].map(side => [side,{seen:false,pinch:false,grab:null}]));
@@ -17,7 +17,7 @@ function place(tool,x,y){
   tool.y = clamp(y,47,414);
 }
 function restart(){
-  stage=0; time=0; accumulator=0; pulse=null; paused=false;
+  stage=0; shots=0; time=0; accumulator=0; pulse=null; paused=false;
   Object.assign(mirror,{x:440,y:230,a:0});
   Object.assign(well,{x:390,y:365});
   message='Aim above the bulkhead to power the shield relay.';
@@ -76,12 +76,13 @@ function update(){
   get('goal1').textContent=stage>0?'Shield relay online.':'Power the shield relay.';
   get('goal2').textContent=stage===2?'Coolant restored.':'Hit the coolant port through its rotating opening.';
   get('status').textContent=message;
+  get('shots').textContent='Pulses launched: '+shots;
   get('pause').textContent=paused?'Resume':'Pause';
   get('fire').disabled=Boolean(pulse||paused||stage===2);
 }
 function launch(){
   if(pulse||paused||stage===2) return;
-  pulse=newPulse(); message='Pulse in flight.'; update();
+  shots++; pulse=newPulse(); message='Pulse in flight.'; update();
 }
 function simulate(){
   time+=dt;
@@ -92,7 +93,7 @@ function simulate(){
   if(!result) return;
   pulse=null;
   if(result==='hit') stage++;
-  message=({bulkhead:'The bulkhead absorbed the pulse.',debris:'Moving debris intercepted the pulse.',shield:'The shield was closed at impact. Wait for the green path.',miss:'Pulse missed. Adjust the tools.',hit:stage===1?'Shield relay online. Aim down at the rotating coolant port.':'Reactor stabilized. Mission complete.'})[result];
+  message=({bulkhead:'The bulkhead absorbed the pulse.',debris:'Moving debris intercepted the pulse.',shield:'The shield was closed at impact. Wait for the green path.',miss:'Pulse missed. Adjust the tools.',hit:stage===1?'Shield relay online. Aim down at the rotating coolant port.':'Reactor stabilized in '+shots+(shots===1?' pulse.':' pulses.')})[result];
   update();
 }
 function circle(x,y,r,stroke,fill){
