@@ -24,6 +24,7 @@ backend/airmath.sqlite
 dist/
 build/
 coverage/
+*.zip
 
 # OS and Editor files
 .DS_Store
