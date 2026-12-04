@@ -140,8 +140,8 @@ export default function SignMirror() {
 
   return <div className="sm-app">
     <header className="sm-header">
-      <a className="sm-brand" href="./" aria-label="SignMirror home"><span><Hand strokeWidth={1.8} size={22} /></span>SignMirror</a>
-      <div><span className="sm-privacy"><ShieldCheck size={15} /> Local processing</span><a className="sm-resource" href="https://divyangjan.depwd.gov.in/islrtc/" target="_blank" rel="noreferrer">ISL dictionary <ArrowUpRight size={15} /></a></div>
+      <a className="sm-brand" href="./studios.html" aria-label="SignMirror home"><span><Hand strokeWidth={1.8} size={22} /></span>SignMirror</a>
+      <div><a className="sm-resource" href="./">Play Riftwright</a><span className="sm-privacy"><ShieldCheck size={15} /> Local processing</span><a className="sm-resource" href="https://divyangjan.depwd.gov.in/islrtc/" target="_blank" rel="noreferrer">ISL dictionary <ArrowUpRight size={15} /></a></div>
     </header>
 
     <main className="sm-main">

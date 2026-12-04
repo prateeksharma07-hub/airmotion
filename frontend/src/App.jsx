@@ -271,7 +271,7 @@ export default function App() {
   return (
     <div className="studio" onKeyDown={event => { if (event.key === 'Escape') setToolsOpen(false); }}>
       <header className="studio-header">
-        <a className="studio-brand" href="./" aria-label="AirMath Studio home">
+        <a className="studio-brand" href="./studios.html?studio=math" aria-label="AirMath Studio home">
           <span className="studio-mark"><Command size={21} strokeWidth={2.5} /></span>
           <span>AirMath<span className="studio-brand-sub">Studio</span></span>
         </a>
@@ -294,6 +294,7 @@ export default function App() {
       <main className="studio-main">
         <div className="studio-intro">
           <div><h1>Math in motion<span>.</span></h1><p>Write it in the air. See how it works.</p></div>
+          <a className="studio-quiet" href="./">Play Riftwright</a>
           <div className="studio-examples" aria-label="Try an example">
             <span><Zap size={14} /> Try an example</span>
             {demos.map(demo => <button key={demo.id} type="button" disabled={Boolean(pending)} onClick={() => loadDemo(demo)}>{demo.label}<ArrowUpRight size={13} /></button>)}

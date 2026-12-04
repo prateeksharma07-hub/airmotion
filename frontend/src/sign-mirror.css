@@ -147,7 +147,7 @@
   .sm-feedback-empty { min-height: 170px; }
 }
 @media (max-width: 520px) {
-  .sm-header { min-height: 57px; padding-inline: 11px; }
+  .sm-header { min-height: 57px; padding: 8px 11px; flex-wrap: wrap; gap: 8px; }
   .sm-header > div { gap: 6px; }
   .sm-brand { font-size: 18px; gap: 6px; }
   .sm-brand > span { width: 30px; height: 30px; }

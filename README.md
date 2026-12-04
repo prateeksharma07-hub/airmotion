@@ -1,10 +1,30 @@
-# SignMirror
+# Riftwright
+
+Riftwright is AirMotion's four-mission webcam puzzle game. Power the shield relay, then time a shot through the rotating coolant port. Completing a mission unlocks the next one, and your browser remembers your fewest pulses per mission.
+
+1. **The Rotating Reactor** introduces the reflector and coolant shield.
+2. **Gravity Drift** takes the reflector offline and requires the gravity well.
+3. **Debris Crossing** introduces two moving obstacles.
+4. **The Final Aperture** combines offset bulkheads with a smaller opening.
+
+```sh
+npm --prefix frontend ci
+npm run dev
+```
+
+Open [Riftwright](http://localhost:5173). The game runs in the frontend without a backend or API key.
+
+- **Webcam:** Pinch with your left hand to move the gravity well, pinch and turn your right wrist to aim the reflector, and hold both palms open to launch. Webcam mode uses localhost or HTTPS.
+- **Mouse or touch:** Drag either tool and use the tilt and launch buttons. Q, E, and Space are keyboard shortcuts.
+- **Trajectory preview:** Green marks a predicted hit through the current obstacles and timing window.
+
+## SignMirror
 
 SignMirror helps ISL instructors, campus clubs, and learners practice a demonstrated hand movement. An instructor records a reference and can share its landmark file. A learner repeats the movement with a webcam and gets synchronized replay plus feedback on hand shape, wrist path, and palm angle.
 
 ## Try SignMirror
 
-Run the frontend and open [SignMirror locally](http://localhost:5173). The sample comparison needs no webcam permission. Live capture uses a browser webcam on localhost or HTTPS and downloads the MediaPipe model when first enabled.
+Run the frontend and open [SignMirror locally](http://localhost:5173/studios.html). The sample comparison needs no webcam permission. Live capture uses a browser webcam on localhost or HTTPS and downloads the MediaPipe model when first enabled.
 
 ```sh
 npm run dev:sign
@@ -28,10 +48,10 @@ Requirements are Node.js 18+ and npm. Webcam mode uses localhost or HTTPS and ne
 
 ```sh
 npm run install:all
-npm run dev
+npm run dev:math
 ```
 
-Open [AirMath Studio](http://localhost:5173/?studio=math). The Express backend runs at `http://localhost:3001`. Start with **Draw** or select **Air** to enable the camera. Pinch to write, use your open palm to erase near your hand, and close your fist to solve the ink in the right-hand **Solution** panel. Live single-stroke digit suggestions run in the browser.
+Open [AirMath Studio](http://localhost:5173/studios.html?studio=math). The Express backend runs at `http://localhost:3001`. Start with **Draw** or select **Air** to enable the camera. Pinch to write, use your open palm to erase near your hand, and close your fist to solve the ink in the right-hand **Solution** panel. Live single-stroke digit suggestions run in the browser.
 
 ## Configure Groq
 
